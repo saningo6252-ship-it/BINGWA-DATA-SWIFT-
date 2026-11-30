@@ -3,12 +3,18 @@ import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:url_launcher/url_launcher.dart';
 
-void main() {
+import 'mpesa_service.dart';
+
+const String kSupabaseUrl = 'https://fjorzgowplrsfohozlhd.supabase.co';
+const String kSupabasePublishableKey =
+    'sb_publishable_cNCrYuy6BDDTYC2j4gYSYw_P6cnWVVK';
+
+Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   SystemChrome.setSystemUIOverlayStyle(
     const SystemUiOverlayStyle(
@@ -16,12 +22,21 @@ void main() {
       statusBarIconBrightness: Brightness.dark,
     ),
   );
+
+  await Supabase.initialize(
+    url: kSupabaseUrl,
+    anonKey: kSupabasePublishableKey,
+  );
+
   runApp(const BingwaDataSwiftApp());
 }
+
+SupabaseClient get supabase => Supabase.instance.client;
 
 class BDSColors {
   static const Color pureWhite = Color(0xFFFFFFFF);
   static const Color primaryGreen = Color(0xFF22A06B);
+  static const Color splashGreen = Color(0xFF1B7A3E);
   static const Color lightGreenAccent = Color(0xFF4ADE80);
   static const Color softGreenBg = Color(0xFFEAF9F1);
   static const Color lightGreenBadgeBg = Color(0xFFD1FAE5);
@@ -32,6 +47,23 @@ class BDSColors {
   static const Color dangerRed = Color(0xFFB91C1C);
   static const Color amberBg = Color(0xFFFEF3C7);
   static const Color amberText = Color(0xFFB45309);
+}
+
+class DataPageColors {
+  static const Color pageBg = Color(0xFFF3F6F4);
+  static const Color cardBg = Color(0xFFFFFFFF);
+  static const Color cardBorder = Color(0xFFE3EAE5);
+  static const Color buyButtonGreen = Color(0xFF1B7A3E);
+  static const Color buyTextWhite = Color(0xFFFFFFFF);
+  static const Color badgeGreenBg = Color(0xFFD1FAE5);
+  static const Color badgeGreenText = Color(0xFF15803D);
+  static const Color badgeAmberBg = Color(0xFFFEF3C7);
+  static const Color badgeAmberText = Color(0xFFB45309);
+  static const Color titleBlack = Color(0xFF111111);
+  static const Color subtitleGrey = Color(0xFF4B5563);
+  static const Color priceBlack = Color(0xFF111111);
+  static const Color unavailableBorder = Color(0xFFD1D5DB);
+  static const Color unavailableText = Color(0xFF9CA3AF);
 }
 
 class OfferModel {
@@ -91,26 +123,26 @@ class OfferModel {
         'id': id,
         'network': network,
         'name': name,
-        'priceLabel': priceLabel,
-        'fixedPriceKes': fixedPriceKes,
-        'minKes': minKes,
-        'maxKes': maxKes,
+        'price_label': priceLabel,
+        'fixed_price_kes': fixedPriceKes,
+        'min_kes': minKes,
+        'max_kes': maxKes,
         'validity': validity,
         'category': category,
-        'isVisible': isVisible,
+        'is_visible': isVisible,
       };
 
   factory OfferModel.fromJson(Map<String, dynamic> json) => OfferModel(
-        id: json['id'] as String,
-        network: json['network'] as String,
-        name: json['name'] as String,
-        priceLabel: json['priceLabel'] as String,
-        fixedPriceKes: json['fixedPriceKes'] as int?,
-        minKes: json['minKes'] as int?,
-        maxKes: json['maxKes'] as int?,
-        validity: json['validity'] as String,
-        category: json['category'] as String,
-        isVisible: (json['isVisible'] as bool?) ?? true,
+        id: json['id'] as String? ?? 'offer_${DateTime.now().millisecondsSinceEpoch}',
+        network: json['network'] as String? ?? 'SAFARICOM',
+        name: json['name'] as String? ?? 'Offer',
+        priceLabel: (json['price_label'] ?? json['priceLabel']) as String? ?? 'KES 10',
+        fixedPriceKes: ((json['fixed_price_kes'] ?? json['fixedPriceKes']) as num?)?.toInt(),
+        minKes: ((json['min_kes'] ?? json['minKes']) as num?)?.toInt(),
+        maxKes: ((json['max_kes'] ?? json['maxKes']) as num?)?.toInt(),
+        validity: json['validity'] as String? ?? '24Hrs',
+        category: json['category'] as String? ?? 'DATA',
+        isVisible: (json['is_visible'] ?? json['isVisible']) as bool? ?? true,
       );
 }
 
@@ -119,29 +151,42 @@ class AdItem {
   final String title;
   final String subtitle;
   final int iconCodePoint;
+  final String mediaType; // 'ad' | 'image' | 'video'
+  final String? mediaPath;
 
   const AdItem({
     required this.id,
     required this.title,
     required this.subtitle,
-    required this.iconCodePoint,
+    this.iconCodePoint = 0xe0e8,
+    this.mediaType = 'ad',
+    this.mediaPath,
   });
 
-  IconData get icon => IconData(iconCodePoint, fontFamily: 'MaterialIcons');
+  IconData get icon {
+    if (mediaType == 'video') return Icons.play_circle_fill;
+    if (mediaType == 'image') return Icons.image;
+    if (iconCodePoint == 0xe6e7) return Icons.wifi_tethering;
+    if (iconCodePoint == 0xe126) return Icons.campaign;
+    return Icons.bolt;
+  }
 
   Map<String, dynamic> toJson() => {
         'id': id,
         'title': title,
         'subtitle': subtitle,
-        'iconCodePoint': iconCodePoint,
+        'icon_code_point': iconCodePoint,
+        'media_type': mediaType,
+        'media_path': mediaPath,
       };
 
   factory AdItem.fromJson(Map<String, dynamic> json) => AdItem(
-        id: json['id'] as String,
-        title: json['title'] as String,
-        subtitle: json['subtitle'] as String,
-        iconCodePoint:
-            (json['iconCodePoint'] as int?) ?? Icons.campaign.codePoint,
+        id: json['id'] as String? ?? 'ad_${DateTime.now().millisecondsSinceEpoch}',
+        title: json['title'] as String? ?? 'Promotion',
+        subtitle: json['subtitle'] as String? ?? '',
+        iconCodePoint: ((json['icon_code_point'] ?? json['iconCodePoint']) as num?)?.toInt() ?? 0xe0e8,
+        mediaType: (json['media_type'] ?? json['mediaType']) as String? ?? 'ad',
+        mediaPath: (json['media_path'] ?? json['mediaPath']) as String?,
       );
 }
 
@@ -149,7 +194,6 @@ class OrderRecord {
   final String orderId;
   final String network;
   final String bundleName;
-  final String recipientPhone;
   final String paymentPhone;
   final int amountKes;
   final String paymentRef;
@@ -161,7 +205,6 @@ class OrderRecord {
     required this.orderId,
     required this.network,
     required this.bundleName,
-    required this.recipientPhone,
     required this.paymentPhone,
     required this.amountKes,
     required this.paymentRef,
@@ -174,7 +217,6 @@ class OrderRecord {
         'orderId': orderId,
         'network': network,
         'bundleName': bundleName,
-        'recipientPhone': recipientPhone,
         'paymentPhone': paymentPhone,
         'amountKes': amountKes,
         'paymentRef': paymentRef,
@@ -184,30 +226,31 @@ class OrderRecord {
       };
 
   factory OrderRecord.fromJson(Map<String, dynamic> json) => OrderRecord(
-        orderId: json['orderId'] as String,
-        network: json['network'] as String,
-        bundleName: json['bundleName'] as String,
-        recipientPhone: json['recipientPhone'] as String,
-        paymentPhone: json['paymentPhone'] as String,
-        amountKes: json['amountKes'] as int,
-        paymentRef: json['paymentRef'] as String,
-        dateLabel: json['dateLabel'] as String,
-        paymentStatus: json['paymentStatus'] as String,
-        deliveryStatus: json['deliveryStatus'] as String,
+        orderId: json['orderId'] as String? ?? 'ORD-000',
+        network: json['network'] as String? ?? 'SAFARICOM',
+        bundleName: json['bundleName'] as String? ?? 'Bundle',
+        paymentPhone: json['paymentPhone'] as String? ?? '',
+        amountKes: (json['amountKes'] as num?)?.toInt() ?? 0,
+        paymentRef: json['paymentRef'] as String? ?? '',
+        dateLabel: json['dateLabel'] as String? ?? '',
+        paymentStatus: json['paymentStatus'] as String? ?? '',
+        deliveryStatus: json['deliveryStatus'] as String? ?? '',
       );
 }
 
 class Catalogue68 {
   static const String appName = 'BINGWA DATA SWIFT';
+  static const String displayBrandName = 'Bingwa Data Swift';
+  static const String brandSubline = 'Fast · Reliable · Affordable';
   static const String tagline = 'Bundles and airtime that keep you connected.';
   static const String whatsappPhone = '0794363801';
   static const String callPhone = '0794363801';
-  static const String adminPhone = '0794363801';
-  static const String adminAccessCode = '2026';
+  static const String adminEmail = 'Saningo6252@gmail.com';
+  static const String adminAccessCode = '3690';
   static const String whatsappGroupUrl =
       'https://chat.whatsapp.com/DB9snd9pSXf9vVrTN3vhTR?s=cl&p=a&iam=2';
   static const String appDownloadBaseUrl =
-      'https://bingwadataswift.app/download';
+      'https://drive.google.com/file/d/1eItBgGd0oBKESvFfo28SbN9xqGXnAQc9/view?usp=drivesdk';
 
   static const List<OfferModel> initialOffers = [
     OfferModel(id: 's_dc_1', network: 'SAFARICOM', name: '10MB+7SMS', priceLabel: 'KES 8', fixedPriceKes: 8, validity: '24Hrs', category: 'DATA/COMBO'),
@@ -281,144 +324,233 @@ class Catalogue68 {
   ];
 }
 
-class LocalStorageService {
-  static const _secureStorage = FlutterSecureStorage();
-  static const _kPinKey = 'bds_user_pin';
-  static const _kUserName = 'bds_user_name';
-  static const _kUserPhone = 'bds_user_phone';
-  static const _kProfilePhoto = 'bds_profile_photo';
-  static const _kStoreOpen = 'bds_store_open';
-  static const _kOffersJson = 'bds_offers_json';
-  static const _kAdsJson = 'bds_ads_json';
-  static const _kOrdersJson = 'bds_orders_json';
+class LegalContent {
+  static const String privacyPolicy = '''
+1. Information We Collect & Use
+Bingwa Data Swift collects only the details needed to provide bundle ordering, account access, and customer support—such as your name, email address, phone number, M-Pesa STK Push payment number, and order history entries.
 
-  static Future<String> readPin() async {
+2. Profile Photos & Device Permissions
+• Photo Gallery: Accessed only when you choose to upload or change your profile picture or admin promo media.
+• Phone & External Links: Used only when you initiate a support call, open WhatsApp, or share a download link.
+• Security Credentials: API secrets and payment keys are never embedded inside the app; payment processing relies on secure backend verification.
+
+3. Data Storage & Retention
+Order logs and account details shown in the app are kept for session and transaction tracking. You can clear order history from the History screen or clear app storage from your Android device settings.
+
+4. Third-Party Services & Updates
+When you open WhatsApp, phone calls, or external links, those services operate under their own privacy policies. We may update this Privacy Policy periodically as the app evolves.
+''';
+
+  static const String termsAndConditions = '''
+1. Acceptance of Terms
+By accessing or using Bingwa Data Swift, you agree to these Terms and Conditions and all applicable laws and telecommunications rules in Kenya.
+
+2. Offers, Pricing & Validity
+Bundle options, prices in KES, categories, and validity periods (such as 1Hr, 24Hrs, 7Days, 30Days, or No Expiry) are subject to availability, promotional windows, and carrier terms. The admin may add, hide, edit, or remove offers and promotions as needed.
+
+3. Payments & M-Pesa STK Push Accuracy
+Orders are initiated via M-Pesa STK Push and are subject to payment callback confirmation and network processing. Always verify your M-Pesa STK Push phone number and amount before confirming payment.
+
+4. Acceptable Use
+You agree not to misuse the app, attempt unauthorized access to admin controls, submit false or fraudulent requests, interfere with app operation, or copy/distribute app assets unlawfully.
+
+5. Store Availability & Limitation of Liability
+The store may temporarily pause orders during maintenance or when closed. To the fullest extent permitted by law, Bingwa Data Swift is provided on an "as available" basis and is not liable for indirect losses, carrier downtime, network congestion, or user-entered errors.
+''';
+}
+
+class RemoteSyncService {
+  static const String supabaseUrl = kSupabaseUrl;
+  static const String supabaseAnonKey = kSupabasePublishableKey;
+
+  static bool get isConfigured =>
+      supabaseUrl.trim().isNotEmpty && supabaseAnonKey.trim().isNotEmpty;
+
+  static Future<List<OfferModel>?> fetchRemoteOffers() async {
+    if (!isConfigured) return null;
     try {
-      final stored = await _secureStorage.read(key: _kPinKey);
-      if (stored != null && stored.length == 4) return stored;
+      final uri = Uri.parse(
+        '${supabaseUrl.trim()}/rest/v1/offers?select=*&order=created_at.desc',
+      );
+      final client = HttpClient();
+      final req = await client.getUrl(uri);
+      req.headers.set('apikey', supabaseAnonKey.trim());
+      req.headers.set('Authorization', 'Bearer ${supabaseAnonKey.trim()}');
+      final res = await req.close();
+      final body = await res.transform(utf8.decoder).join();
+      client.close();
+      if (res.statusCode >= 200 && res.statusCode < 300) {
+        final list = jsonDecode(body) as List<dynamic>;
+        return list
+            .map((e) => OfferModel.fromJson(e as Map<String, dynamic>))
+            .toList();
+      }
     } catch (_) {}
-    final prefs = await SharedPreferences.getInstance();
-    return prefs.getString(_kPinKey) ?? '1234';
+    return null;
   }
 
-  static Future<void> savePin(String pin) async {
+  static Future<bool> syncOffersToRemote(List<OfferModel> offers) async {
+    if (!isConfigured) return false;
     try {
-      await _secureStorage.write(key: _kPinKey, value: pin);
+      final uri = Uri.parse(
+        '${supabaseUrl.trim()}/rest/v1/offers?on_conflict=id',
+      );
+      final client = HttpClient();
+      final req = await client.postUrl(uri);
+      req.headers.set('apikey', supabaseAnonKey.trim());
+      req.headers.set('Authorization', 'Bearer ${supabaseAnonKey.trim()}');
+      req.headers.set('Content-Type', 'application/json');
+      req.headers.set('Prefer', 'resolution=merge-duplicates');
+      req.write(jsonEncode(offers.map((o) => o.toJson()).toList()));
+      final res = await req.close();
+      await res.drain<void>();
+      client.close();
+      return res.statusCode >= 200 && res.statusCode < 300;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  static Future<bool> deleteOfferFromRemote(String offerId) async {
+    if (!isConfigured) return false;
+    try {
+      final uri = Uri.parse(
+        '${supabaseUrl.trim()}/rest/v1/offers?id=eq.${Uri.encodeComponent(offerId)}',
+      );
+      final client = HttpClient();
+      final req = await client.deleteUrl(uri);
+      req.headers.set('apikey', supabaseAnonKey.trim());
+      req.headers.set('Authorization', 'Bearer ${supabaseAnonKey.trim()}');
+      final res = await req.close();
+      await res.drain<void>();
+      client.close();
+      return res.statusCode >= 200 && res.statusCode < 300;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  static Future<List<AdItem>?> fetchRemoteAds() async {
+    if (!isConfigured) return null;
+    try {
+      final uri = Uri.parse(
+        '${supabaseUrl.trim()}/rest/v1/ads?select=*',
+      );
+      final client = HttpClient();
+      final req = await client.getUrl(uri);
+      req.headers.set('apikey', supabaseAnonKey.trim());
+      req.headers.set('Authorization', 'Bearer ${supabaseAnonKey.trim()}');
+      final res = await req.close();
+      final body = await res.transform(utf8.decoder).join();
+      client.close();
+      if (res.statusCode >= 200 && res.statusCode < 300) {
+        final list = jsonDecode(body) as List<dynamic>;
+        return list
+            .map((e) => AdItem.fromJson(e as Map<String, dynamic>))
+            .toList();
+      }
     } catch (_) {}
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setString(_kPinKey, pin);
+    return null;
   }
 
-  static Future> readProfile() async {
-    final prefs = await SharedPreferences.getInstance();
-    return {
-      'name': prefs.getString(_kUserName),
-      'phone': prefs.getString(_kUserPhone),
-      'photo': prefs.getString(_kProfilePhoto),
-    };
-  }
-
-  static Future<void> saveProfile({
-    String? name,
-    String? phone,
-    String? photoPath,
-  }) async {
-    final prefs = await SharedPreferences.getInstance();
-    if (name != null) await prefs.setString(_kUserName, name);
-    if (phone != null) await prefs.setString(_kUserPhone, phone);
-    if (photoPath != null) await prefs.setString(_kProfilePhoto, photoPath);
-  }
-
-  static Future<bool> readStoreOpen() async {
-    final prefs = await SharedPreferences.getInstance();
-    return prefs.getBool(_kStoreOpen) ?? true;
-  }
-
-  static Future<void> saveStoreOpen(bool open) async {
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setBool(_kStoreOpen, open);
-  }
-
-  static Future<List<OfferModel>> readOffers() async {
-    final prefs = await SharedPreferences.getInstance();
-    final raw = prefs.getString(_kOffersJson);
-    if (raw == null || raw.isEmpty) {
-      return List<OfferModel>.from(Catalogue68.initialOffers);
-    }
+  static Future<bool> syncAdsToRemote(List<AdItem> ads) async {
+    if (!isConfigured) return false;
     try {
-      final list = jsonDecode(raw) as List<dynamic>;
-      return list
-          .map((e) => OfferModel.fromJson(e as Map<String, dynamic>))
-          .toList();
+      final uri = Uri.parse(
+        '${supabaseUrl.trim()}/rest/v1/ads?on_conflict=id',
+      );
+      final client = HttpClient();
+      final req = await client.postUrl(uri);
+      req.headers.set('apikey', supabaseAnonKey.trim());
+      req.headers.set('Authorization', 'Bearer ${supabaseAnonKey.trim()}');
+      req.headers.set('Content-Type', 'application/json');
+      req.headers.set('Prefer', 'resolution=merge-duplicates');
+      req.write(jsonEncode(ads.map((a) => a.toJson()).toList()));
+      final res = await req.close();
+      await res.drain<void>();
+      client.close();
+      return res.statusCode >= 200 && res.statusCode < 300;
     } catch (_) {
-      return List<OfferModel>.from(Catalogue68.initialOffers);
+      return false;
     }
   }
 
-  static Future<void> saveOffers(List<OfferModel> offers) async {
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setString(
-      _kOffersJson,
-      jsonEncode(offers.map((o) => o.toJson()).toList()),
-    );
-  }
-
-  static Future<List<AdItem>> readAds(List<AdItem> defaults) async {
-    final prefs = await SharedPreferences.getInstance();
-    final raw = prefs.getString(_kAdsJson);
-    if (raw == null || raw.isEmpty) return List<AdItem>.from(defaults);
+  static Future<bool> deleteAdFromRemote(String adId) async {
+    if (!isConfigured) return false;
     try {
-      final list = jsonDecode(raw) as List<dynamic>;
-      return list
-          .map((e) => AdItem.fromJson(e as Map<String, dynamic>))
-          .toList();
+      final uri = Uri.parse(
+        '${supabaseUrl.trim()}/rest/v1/ads?id=eq.${Uri.encodeComponent(adId)}',
+      );
+      final client = HttpClient();
+      final req = await client.deleteUrl(uri);
+      req.headers.set('apikey', supabaseAnonKey.trim());
+      req.headers.set('Authorization', 'Bearer ${supabaseAnonKey.trim()}');
+      final res = await req.close();
+      await res.drain<void>();
+      client.close();
+      return res.statusCode >= 200 && res.statusCode < 300;
     } catch (_) {
-      return List<AdItem>.from(defaults);
+      return false;
     }
   }
 
-  static Future<void> saveAds(List<AdItem> ads) async {
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setString(
-      _kAdsJson,
-      jsonEncode(ads.map((a) => a.toJson()).toList()),
-    );
-  }
-
-  static Future<List<OrderRecord>> readOrders() async {
-    final prefs = await SharedPreferences.getInstance();
-    final raw = prefs.getString(_kOrdersJson);
-    if (raw == null || raw.isEmpty) return [];
+  static Future<bool?> fetchRemoteStoreOpen() async {
+    if (!isConfigured) return null;
     try {
-      final list = jsonDecode(raw) as List<dynamic>;
-      return list
-          .map((e) => OrderRecord.fromJson(e as Map<String, dynamic>))
-          .toList();
-    } catch (_) {
-      return [];
-    }
+      final uri = Uri.parse(
+        '${supabaseUrl.trim()}/rest/v1/store_settings?id=eq.main&select=store_open',
+      );
+      final client = HttpClient();
+      final req = await client.getUrl(uri);
+      req.headers.set('apikey', supabaseAnonKey.trim());
+      req.headers.set('Authorization', 'Bearer ${supabaseAnonKey.trim()}');
+      final res = await req.close();
+      final body = await res.transform(utf8.decoder).join();
+      client.close();
+      if (res.statusCode >= 200 && res.statusCode < 300) {
+        final list = jsonDecode(body) as List<dynamic>;
+        if (list.isNotEmpty) {
+          return (list.first as Map<String, dynamic>)['store_open'] as bool?;
+        }
+      }
+    } catch (_) {}
+    return null;
   }
 
-  static Future<void> saveOrders(List<OrderRecord> orders) async {
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setString(
-      _kOrdersJson,
-      jsonEncode(orders.map((o) => o.toJson()).toList()),
-    );
+  static Future<bool> syncStoreOpenToRemote(bool open) async {
+    if (!isConfigured) return false;
+    try {
+      final uri = Uri.parse(
+        '${supabaseUrl.trim()}/rest/v1/store_settings?on_conflict=id',
+      );
+      final client = HttpClient();
+      final req = await client.postUrl(uri);
+      req.headers.set('apikey', supabaseAnonKey.trim());
+      req.headers.set('Authorization', 'Bearer ${supabaseAnonKey.trim()}');
+      req.headers.set('Content-Type', 'application/json');
+      req.headers.set('Prefer', 'resolution=merge-duplicates');
+      req.write(jsonEncode([
+        {
+          'id': 'main',
+          'store_open': open,
+          'updated_at': DateTime.now().toIso8601String(),
+        }
+      ]));
+      final res = await req.close();
+      await res.drain<void>();
+      client.close();
+      return res.statusCode >= 200 && res.statusCode < 300;
+    } catch (_) {
+      return false;
+    }
   }
 }
 
-String _normalizePhone(String input) {
-  final digits = input.replaceAll(RegExp(r'\D'), '');
-  if (digits.startsWith('254') && digits.length == 12) {
-    return '0${digits.substring(3)}';
-  }
-  return digits;
-}
-
-bool _checkIsAdmin(String phone, String pin) {
-  return _normalizePhone(phone) == _normalizePhone(Catalogue68.adminPhone) &&
-      pin.trim() == Catalogue68.adminAccessCode;
+bool _checkIsAdmin({String? email, required String pin}) {
+  final cleanEmail = (email ?? '').trim().toLowerCase();
+  final cleanPin = pin.trim();
+  return cleanEmail == Catalogue68.adminEmail.toLowerCase() &&
+      cleanPin == Catalogue68.adminAccessCode;
 }
 
 Future<String?> pickImageFromGallery(BuildContext context) async {
@@ -440,15 +572,29 @@ Future<String?> pickImageFromGallery(BuildContext context) async {
   }
 }
 
+Future<String?> pickVideoFromGallery(BuildContext context) async {
+  try {
+    final picker = ImagePicker();
+    final XFile? picked = await picker.pickVideo(source: ImageSource.gallery);
+    if (picked == null) return null;
+    return picked.path;
+  } catch (_) {
+    if (context.mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Unable to open video gallery on this device.')),
+      );
+    }
+    return null;
+  }
+}
+
 Widget buildAvatarWidget({
   required String? imagePath,
   required double radius,
   Color bgColor = BDSColors.softGreenBg,
   Color iconColor = BDSColors.primaryGreen,
 }) {
-  if (imagePath != null &&
-      imagePath.isNotEmpty &&
-      File(imagePath).existsSync()) {
+  if (imagePath != null && imagePath.isNotEmpty && File(imagePath).existsSync()) {
     return CircleAvatar(
       radius: radius,
       backgroundColor: bgColor,
@@ -464,8 +610,7 @@ Widget buildAvatarWidget({
 
 Future<void> openWhatsAppDirect(BuildContext context) async {
   final digits = Catalogue68.whatsappPhone.replaceAll(RegExp(r'\D'), '');
-  final international =
-      digits.startsWith('0') ? '254${digits.substring(1)}' : digits;
+  final international = digits.startsWith('0') ? '254${digits.substring(1)}' : digits;
   final uri = Uri.parse('https://wa.me/$international');
   final launched = await launchUrl(uri, mode: LaunchMode.externalApplication);
   if (!launched && context.mounted) {
@@ -503,32 +648,48 @@ class BingwaDataSwiftApp extends StatefulWidget {
 }
 
 class _BingwaDataSwiftAppState extends State<BingwaDataSwiftApp> {
-  static final List<AdItem> _defaultAds = [
-    AdItem(
-      id: 'ad_1',
-      title: 'Fast Data & Minutes Across Networks',
-      subtitle: 'Instant M-Pesa STK Push checkout with clear bundle details.',
-      iconCodePoint: Icons.bolt.codePoint,
-    ),
-    AdItem(
-      id: 'ad_2',
-      title: 'Safaricom, Airtel, Telkom & Faiba',
-      subtitle: 'Select your network and confirm your recipient number easily.',
-      iconCodePoint: Icons.wifi_tethering.codePoint,
-    ),
-  ];
+  static const String _kOffersKey = 'bds_saved_offers_v1';
+  static const String _kAdsKey = 'bds_saved_ads_v1';
+  static const String _kOrdersKey = 'bds_saved_orders_v1';
+  static const String _kStoreOpenKey = 'bds_store_open_v1';
+  static const String _kProfilePhotoKey = 'bds_profile_photo_v1';
+
+  static const String _kHasAccountKey = 'bds_has_account_v1';
+  static const String _kSavedEmailKey = 'bds_saved_email_v1';
+  static const String _kSavedPhoneKey = 'bds_saved_phone_v1';
+  static const String _kSavedPinKey = 'bds_saved_pin_v1';
+  static const String _kSavedNameKey = 'bds_saved_name_v1';
 
   bool _showSplash = true;
   bool _isAuthenticated = false;
+  bool _hasAccount = false;
+  bool _forceRegisterScreen = false;
   bool _isAdmin = false;
+
   String _userName = 'Bingwa User';
+  String _userEmail = '';
   String _userPhone = '07XXXXXXXX';
-  String _userPin = '1234';
+  String _userPin = '';
   String? _profilePhotoPath;
   bool _storeOpen = true;
 
   List<OfferModel> _offers = List<OfferModel>.from(Catalogue68.initialOffers);
-  List<AdItem> _ads = List<AdItem>.from(_defaultAds);
+  List<AdItem> _ads = [
+    const AdItem(
+      id: 'ad_1',
+      title: 'Fast Data & Minutes A...',
+      subtitle: 'Instant M-Pesa STK Push checkout with clear bundle details.',
+      iconCodePoint: 0xe0e8,
+      mediaType: 'ad',
+    ),
+    const AdItem(
+      id: 'ad_2',
+      title: 'Safaricom, Airtel, Telkom & Faiba',
+      subtitle: 'Select your network and confirm your payment number easily.',
+      iconCodePoint: 0xe6e7,
+      mediaType: 'ad',
+    ),
+  ];
   List<OrderRecord> _orders = [];
 
   @override
@@ -543,150 +704,248 @@ class _BingwaDataSwiftAppState extends State<BingwaDataSwiftApp> {
   }
 
   Future<void> _loadPersistedData() async {
-    final profile = await LocalStorageService.readProfile();
-    final pin = await LocalStorageService.readPin();
-    final storeOpen = await LocalStorageService.readStoreOpen();
-    final offers = await LocalStorageService.readOffers();
-    final ads = await LocalStorageService.readAds(_defaultAds);
-    final orders = await LocalStorageService.readOrders();
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final savedOffersJson = prefs.getString(_kOffersKey);
+      final savedAdsJson = prefs.getString(_kAdsKey);
+      final savedOrdersJson = prefs.getString(_kOrdersKey);
+      final savedStoreOpen = prefs.getBool(_kStoreOpenKey);
+      final savedPhoto = prefs.getString(_kProfilePhotoKey);
+      final savedHasAccount = prefs.getBool(_kHasAccountKey) ?? false;
+      final savedEmail = prefs.getString(_kSavedEmailKey) ?? '';
+      final savedPhone = prefs.getString(_kSavedPhoneKey) ?? '07XXXXXXXX';
+      final savedPin = prefs.getString(_kSavedPinKey) ?? '';
+      final savedName = prefs.getString(_kSavedNameKey) ?? '';
 
-    if (!mounted) return;
-    setState(() {
-      if (profile['name'] != null && profile['name']!.isNotEmpty) {
-        _userName = profile['name']!;
+      if (!mounted) return;
+      setState(() {
+        _hasAccount = savedHasAccount && savedEmail.isNotEmpty && savedPin.isNotEmpty;
+        _userEmail = savedEmail;
+        _userPhone = savedPhone;
+        _userPin = savedPin;
+        if (savedName.isNotEmpty) {
+          _userName = savedName;
+        }
+        if (savedOffersJson != null && savedOffersJson.isNotEmpty) {
+          final decoded = jsonDecode(savedOffersJson) as List<dynamic>;
+          _offers = decoded
+              .map((e) => OfferModel.fromJson(e as Map<String, dynamic>))
+              .toList();
+        }
+        if (savedAdsJson != null && savedAdsJson.isNotEmpty) {
+          final decoded = jsonDecode(savedAdsJson) as List<dynamic>;
+          _ads = decoded
+              .map((e) => AdItem.fromJson(e as Map<String, dynamic>))
+              .toList();
+        }
+        if (savedOrdersJson != null && savedOrdersJson.isNotEmpty) {
+          final decoded = jsonDecode(savedOrdersJson) as List<dynamic>;
+          _orders = decoded
+              .map((e) => OrderRecord.fromJson(e as Map<String, dynamic>))
+              .toList();
+        }
+        if (savedStoreOpen != null) {
+          _storeOpen = savedStoreOpen;
+        }
+        if (savedPhoto != null && savedPhoto.isNotEmpty) {
+          _profilePhotoPath = savedPhoto;
+        }
+        _isAdmin = _checkIsAdmin(
+          email: _userEmail,
+          pin: _userPin,
+        );
+      });
+
+      final remoteOffers = await RemoteSyncService.fetchRemoteOffers();
+      final remoteAds = await RemoteSyncService.fetchRemoteAds();
+      final remoteStoreOpen = await RemoteSyncService.fetchRemoteStoreOpen();
+      if (!mounted) return;
+
+      if (remoteOffers != null && remoteOffers.isNotEmpty) {
+        setState(() => _offers = remoteOffers);
+        await _saveOffers(syncRemote: false);
       }
-      if (profile['phone'] != null && profile['phone']!.isNotEmpty) {
-        _userPhone = profile['phone']!;
+      if (remoteAds != null && remoteAds.isNotEmpty) {
+        setState(() => _ads = remoteAds);
+        await _saveAds(syncRemote: false);
       }
-      if (profile['photo'] != null && profile['photo']!.isNotEmpty) {
-        _profilePhotoPath = profile['photo'];
+      if (remoteStoreOpen != null) {
+        setState(() => _storeOpen = remoteStoreOpen);
+        await _saveStoreOpen(remoteStoreOpen, syncRemote: false);
       }
-      _userPin = pin;
-      _storeOpen = storeOpen;
-      _offers = offers;
-      _ads = ads;
-      _orders = orders;
-    });
+    } catch (_) {}
   }
 
-  Future<void> _onLoginSuccess({
-    String? name,
+  Future<void> _saveAccountCredentials({
+    required String email,
+    required String pin,
     String? phone,
-    String? pin,
-    String? profilePhotoPath,
+    String? name,
   }) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool(_kHasAccountKey, true);
+    await prefs.setString(_kSavedEmailKey, email);
+    await prefs.setString(_kSavedPinKey, pin);
+    if (phone != null && phone.trim().isNotEmpty) {
+      await prefs.setString(_kSavedPhoneKey, phone.trim());
+    }
+    if (name != null && name.trim().isNotEmpty) {
+      await prefs.setString(_kSavedNameKey, name.trim());
+    }
+  }
+
+  Future<void> _saveOffers({bool syncRemote = true}) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(
+      _kOffersKey,
+      jsonEncode(_offers.map((o) => o.toJson()).toList()),
+    );
+    if (syncRemote) {
+      await RemoteSyncService.syncOffersToRemote(_offers);
+    }
+  }
+
+  Future<void> _saveAds({bool syncRemote = true}) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(
+      _kAdsKey,
+      jsonEncode(_ads.map((a) => a.toJson()).toList()),
+    );
+    if (syncRemote) {
+      await RemoteSyncService.syncAdsToRemote(_ads);
+    }
+  }
+
+  Future<void> _saveOrders() async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(
+      _kOrdersKey,
+      jsonEncode(_orders.map((o) => o.toJson()).toList()),
+    );
+  }
+
+  Future<void> _saveStoreOpen(bool open, {bool syncRemote = true}) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool(_kStoreOpenKey, open);
+    if (syncRemote) {
+      await RemoteSyncService.syncStoreOpenToRemote(open);
+    }
+  }
+
+  Future<void> _saveProfilePhoto(String path) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_kProfilePhotoKey, path);
+  }
+
+  void _onAccountRegistered({
+    required String email,
+    required String pin,
+    String? phone,
+    String? name,
+    String? profilePhotoPath,
+  }) {
+    final cleanEmail = email.trim();
+    final cleanPin = pin.trim();
+    final resolvedName = (name != null && name.trim().isNotEmpty)
+        ? name.trim()
+        : (cleanEmail.contains('@') ? cleanEmail.split('@').first : _userName);
     final resolvedPhone = (phone != null && phone.trim().isNotEmpty)
         ? phone.trim()
         : _userPhone;
-    final resolvedPin =
-        (pin != null && pin.length == 4) ? pin : _userPin;
-    final resolvedName = (name != null && name.trim().isNotEmpty)
-        ? name.trim()
-        : _userName;
-    final resolvedPhoto =
-        (profilePhotoPath != null && profilePhotoPath.isNotEmpty)
-            ? profilePhotoPath
-            : _profilePhotoPath;
 
-    await LocalStorageService.saveProfile(
-      name: resolvedName,
-      phone: resolvedPhone,
-      photoPath: resolvedPhoto,
-    );
-    await LocalStorageService.savePin(resolvedPin);
-
-    if (!mounted) return;
     setState(() {
       _userName = resolvedName;
+      _userEmail = cleanEmail;
       _userPhone = resolvedPhone;
-      _userPin = resolvedPin;
-      _profilePhotoPath = resolvedPhoto;
-      _isAdmin = _checkIsAdmin(resolvedPhone, resolvedPin);
+      _userPin = cleanPin;
+      _hasAccount = true;
+      _forceRegisterScreen = false;
+      if (profilePhotoPath != null && profilePhotoPath.isNotEmpty) {
+        _profilePhotoPath = profilePhotoPath;
+        _saveProfilePhoto(profilePhotoPath);
+      }
+      _isAdmin = _checkIsAdmin(
+        email: cleanEmail,
+        pin: cleanPin,
+      );
+      _isAuthenticated = true;
+    });
+
+    _saveAccountCredentials(
+      email: cleanEmail,
+      pin: cleanPin,
+      phone: resolvedPhone,
+      name: resolvedName,
+    );
+  }
+
+  void _onPinLoginSuccess(String pin) {
+    final cleanPin = pin.trim();
+    setState(() {
+      _userPin = cleanPin;
+      _forceRegisterScreen = false;
+      _isAdmin = _checkIsAdmin(
+        email: _userEmail,
+        pin: cleanPin,
+      );
       _isAuthenticated = true;
     });
   }
 
-  void _onLogout() {
+  void _onPinResetSuccess(String newPin) {
+    final cleanPin = newPin.trim();
+    setState(() {
+      _userPin = cleanPin;
+      _forceRegisterScreen = false;
+      _isAdmin = _checkIsAdmin(
+        email: _userEmail,
+        pin: cleanPin,
+      );
+      _isAuthenticated = true;
+    });
+    if (_userEmail.isNotEmpty) {
+      _saveAccountCredentials(
+        email: _userEmail,
+        pin: cleanPin,
+        phone: _userPhone,
+        name: _userName,
+      );
+    }
+  }
+
+  Future<void> _onLogout() async {
+    try {
+      await supabase.auth.signOut();
+    } catch (_) {}
+    if (!mounted) return;
     setState(() {
       _isAuthenticated = false;
+      _forceRegisterScreen = false;
       _isAdmin = false;
     });
   }
 
-  Future<void> _handleUpdatePin(String newPin) async {
-    await LocalStorageService.savePin(newPin);
-    if (!mounted) return;
-    setState(() {
-      _userPin = newPin;
-      _isAdmin = _checkIsAdmin(_userPhone, newPin);
-    });
-  }
-
-  Future<void> _handleUpdateProfilePhoto(String path) async {
-    await LocalStorageService.saveProfile(photoPath: path);
-    if (!mounted) return;
-    setState(() => _profilePhotoPath = path);
-  }
-
-  Future<void> _handleToggleStore(bool open) async {
-    await LocalStorageService.saveStoreOpen(open);
-    if (!mounted) return;
-    setState(() => _storeOpen = open);
-  }
-
-  Future<void> _handleAddOffer(OfferModel offer) async {
-    final updated = [offer, ..._offers];
-    await LocalStorageService.saveOffers(updated);
-    if (!mounted) return;
-    setState(() => _offers = updated);
-  }
-
-  Future<void> _handleEditOffer(OfferModel updatedOffer) async {
-    final updated = _offers
-        .map((o) => o.id == updatedOffer.id ? updatedOffer : o)
-        .toList();
-    await LocalStorageService.saveOffers(updated);
-    if (!mounted) return;
-    setState(() => _offers = updated);
-  }
-
-  Future<void> _handleDeleteOffer(String id) async {
-    final updated = _offers.where((o) => o.id != id).toList();
-    await LocalStorageService.saveOffers(updated);
-    if (!mounted) return;
-    setState(() => _offers = updated);
-  }
-
-  Future<void> _handleAddAd(AdItem ad) async {
-    final updated = [..._ads, ad];
-    await LocalStorageService.saveAds(updated);
-    if (!mounted) return;
-    setState(() => _ads = updated);
-  }
-
-  Future<void> _handleRemoveAd(int index) async {
-    if (index < 0 || index >= _ads.length) return;
-    final updated = List<AdItem>.from(_ads)..removeAt(index);
-    await LocalStorageService.saveAds(updated);
-    if (!mounted) return;
-    setState(() => _ads = updated);
-  }
-
-  Future<void> _handleRecordStkAttempt(OrderRecord order) async {
-    final updated = [order, ..._orders];
-    await LocalStorageService.saveOrders(updated);
-    if (!mounted) return;
-    setState(() => _orders = updated);
-  }
-
-  Future<void> _handleClearOrders() async {
-    await LocalStorageService.saveOrders([]);
-    if (!mounted) return;
-    setState(() => _orders = []);
-  }
-
   @override
   Widget build(BuildContext context) {
+    Widget activeEntryScreen;
+    if (!_hasAccount || _forceRegisterScreen) {
+      activeEntryScreen = RegistrationPage(
+        initialEmail: _userEmail,
+        onRegistered: _onAccountRegistered,
+        onGoToLogin: _hasAccount
+            ? () => setState(() => _forceRegisterScreen = false)
+            : null,
+      );
+    } else {
+      activeEntryScreen = PinOnlyLoginPage(
+        savedEmail: _userEmail,
+        expectedPin: _userPin,
+        onLoginSuccess: _onPinLoginSuccess,
+        onResetPinSuccess: _onPinResetSuccess,
+        onRegisterAccountTap: () => setState(() => _forceRegisterScreen = true),
+      );
+    }
+
     return MaterialApp(
       debugShowCheckedModeBanner: false,
       title: Catalogue68.appName,
@@ -702,29 +961,23 @@ class _BingwaDataSwiftAppState extends State<BingwaDataSwiftApp> {
           style: ElevatedButton.styleFrom(
             backgroundColor: BDSColors.primaryGreen,
             foregroundColor: BDSColors.pureWhite,
-            shape:
-                RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
           ),
         ),
         textTheme: const TextTheme(
-          bodyLarge:
-              TextStyle(fontWeight: FontWeight.normal, color: BDSColors.blackText),
-          bodyMedium:
-              TextStyle(fontWeight: FontWeight.normal, color: BDSColors.blackText),
-          titleMedium:
-              TextStyle(fontWeight: FontWeight.w500, color: BDSColors.blackText),
+          bodyLarge: TextStyle(fontWeight: FontWeight.normal, color: BDSColors.blackText),
+          bodyMedium: TextStyle(fontWeight: FontWeight.normal, color: BDSColors.blackText),
+          titleMedium: TextStyle(fontWeight: FontWeight.w500, color: BDSColors.blackText),
         ),
       ),
       home: _showSplash
           ? const SplashScreen()
           : !_isAuthenticated
-              ? AuthScreen(
-                  initialPhotoPath: _profilePhotoPath,
-                  onSuccess: _onLoginSuccess,
-                )
+              ? activeEntryScreen
               : MainShellScreen(
                   userName: _userName,
                   userPhone: _userPhone,
+                  userEmail: _userEmail,
                   profilePhotoPath: _profilePhotoPath,
                   isAdmin: _isAdmin,
                   storeOpen: _storeOpen,
@@ -732,16 +985,72 @@ class _BingwaDataSwiftAppState extends State<BingwaDataSwiftApp> {
                   ads: _ads,
                   orders: _orders,
                   onLogout: _onLogout,
-                  onUpdatePin: _handleUpdatePin,
-                  onUpdateProfilePhoto: _handleUpdateProfilePhoto,
-                  onToggleStore: _handleToggleStore,
-                  onAddOffer: _handleAddOffer,
-                  onEditOffer: _handleEditOffer,
-                  onDeleteOffer: _handleDeleteOffer,
-                  onAddAd: _handleAddAd,
-                  onRemoveAd: _handleRemoveAd,
-                  onRecordStkAttempt: _handleRecordStkAttempt,
-                  onClearOrders: _handleClearOrders,
+                  onUpdatePin: (newPin) {
+                    final cleanPin = newPin.trim();
+                    setState(() {
+                      _userPin = cleanPin;
+                      _isAdmin = _checkIsAdmin(
+                        email: _userEmail,
+                        pin: cleanPin,
+                      );
+                    });
+                    if (_userEmail.isNotEmpty) {
+                      _saveAccountCredentials(
+                        email: _userEmail,
+                        pin: cleanPin,
+                        phone: _userPhone,
+                        name: _userName,
+                      );
+                    }
+                  },
+                  onUpdateProfilePhoto: (path) {
+                    setState(() => _profilePhotoPath = path);
+                    _saveProfilePhoto(path);
+                  },
+                  onToggleStore: (open) {
+                    setState(() => _storeOpen = open);
+                    _saveStoreOpen(open);
+                  },
+                  onAddOffer: (offer) {
+                    setState(() => _offers.insert(0, offer));
+                    _saveOffers();
+                  },
+                  onEditOffer: (updated) {
+                    setState(() {
+                      final idx = _offers.indexWhere((o) => o.id == updated.id);
+                      if (idx != -1) _offers[idx] = updated;
+                    });
+                    _saveOffers();
+                  },
+                  onDeleteOffer: (id) {
+                    setState(() => _offers.removeWhere((o) => o.id == id));
+                    _saveOffers(syncRemote: false);
+                    RemoteSyncService.deleteOfferFromRemote(id);
+                  },
+                  onResetDefaultOffers: () {
+                    setState(() {
+                      _offers = List<OfferModel>.from(Catalogue68.initialOffers);
+                    });
+                    _saveOffers();
+                  },
+                  onAddAd: (ad) {
+                    setState(() => _ads.add(ad));
+                    _saveAds();
+                  },
+                  onRemoveAd: (index) {
+                    final removedId = _ads[index].id;
+                    setState(() => _ads.removeAt(index));
+                    _saveAds(syncRemote: false);
+                    RemoteSyncService.deleteAdFromRemote(removedId);
+                  },
+                  onRecordStkAttempt: (order) {
+                    setState(() => _orders.insert(0, order));
+                    _saveOrders();
+                  },
+                  onClearOrders: () {
+                    setState(() => _orders.clear());
+                    _saveOrders();
+                  },
                 ),
     );
   }
@@ -753,101 +1062,127 @@ class SplashScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: BDSColors.pureWhite,
-      body: Center(
-        child: Padding(
-          padding: const EdgeInsets.all(24),
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Container(
-                width: 96,
-                height: 96,
-                decoration: BoxDecoration(
-                  color: BDSColors.softGreenBg,
-                  borderRadius: BorderRadius.circular(24),
-                  border: Border.all(
-                    color: BDSColors.lightGreenAccent,
-                    width: 1.5,
-                  ),
-                ),
-                child: const Icon(
-                  Icons.bolt,
-                  size: 52,
-                  color: BDSColors.primaryGreen,
-                ),
+      backgroundColor: BDSColors.splashGreen,
+      body: Stack(
+        children: [
+          Positioned(
+            top: -70,
+            right: -50,
+            child: Container(
+              width: 210,
+              height: 210,
+              decoration: BoxDecoration(
+                color: Colors.white.withOpacity(0.08),
+                shape: BoxShape.circle,
               ),
-              const SizedBox(height: 20),
-              const Text(
-                Catalogue68.appName,
-                textAlign: TextAlign.center,
-                style: TextStyle(
-                  fontSize: 20,
-                  fontWeight: FontWeight.w500,
-                  color: BDSColors.blackText,
-                ),
-              ),
-              const SizedBox(height: 8),
-              const Text(
-                Catalogue68.tagline,
-                textAlign: TextAlign.center,
-                style: TextStyle(
-                  fontSize: 14,
-                  fontWeight: FontWeight.normal,
-                  color: BDSColors.greyText,
-                ),
-              ),
-            ],
+            ),
           ),
-        ),
+          Positioned(
+            bottom: -80,
+            left: -60,
+            child: Container(
+              width: 240,
+              height: 240,
+              decoration: BoxDecoration(
+                color: Colors.white.withOpacity(0.08),
+                shape: BoxShape.circle,
+              ),
+            ),
+          ),
+          Center(
+            child: Padding(
+              padding: const EdgeInsets.all(24),
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: const [
+                  Text(
+                    'Welcome!',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      fontSize: 28,
+                      fontWeight: FontWeight.w700,
+                      color: BDSColors.pureWhite,
+                    ),
+                  ),
+                  SizedBox(height: 12),
+                  Text(
+                    'Welcome to ${Catalogue68.appName}',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      fontSize: 18,
+                      fontWeight: FontWeight.w600,
+                      color: BDSColors.pureWhite,
+                    ),
+                  ),
+                  SizedBox(height: 8),
+                  Text(
+                    Catalogue68.tagline,
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.normal,
+                      color: Color(0xFFD1FAE5),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ],
       ),
     );
   }
 }
 
-class AuthScreen extends StatefulWidget {
-  final String? initialPhotoPath;
+class RegistrationPage extends StatefulWidget {
+  final String initialEmail;
   final void Function({
-    String? name,
+    required String email,
+    required String pin,
     String? phone,
-    String? pin,
+    String? name,
     String? profilePhotoPath,
-  }) onSuccess;
+  }) onRegistered;
+  final VoidCallback? onGoToLogin;
 
-  const AuthScreen({
+  const RegistrationPage({
     super.key,
-    this.initialPhotoPath,
-    required this.onSuccess,
+    this.initialEmail = '',
+    required this.onRegistered,
+    this.onGoToLogin,
   });
 
   @override
-  State<AuthScreen> createState() => _AuthScreenState();
+  State<RegistrationPage> createState() => _RegistrationPageState();
 }
 
-class _AuthScreenState extends State<AuthScreen> {
-  bool _isLoginMode = true;
-  bool _forgotPinMode = false;
+class _RegistrationPageState extends State<RegistrationPage> {
+  late final TextEditingController _nameCtrl;
+  late final TextEditingController _emailCtrl;
+  final _phoneCtrl = TextEditingController();
+  final _pinCtrl = TextEditingController();
+  final _otpCtrl = TextEditingController();
+
+  bool _sendingOtp = false;
+  bool _verifying = false;
   bool _otpSent = false;
   String? _selectedPhotoPath;
-
-  final _nameCtrl = TextEditingController();
-  final _phoneCtrl = TextEditingController();
-  final _otpCtrl = TextEditingController();
-  final _pinCtrl = TextEditingController();
   String _error = '';
 
   @override
   void initState() {
     super.initState();
-    _selectedPhotoPath = widget.initialPhotoPath;
+    _nameCtrl = TextEditingController();
+    _emailCtrl = TextEditingController(text: widget.initialEmail);
   }
 
   @override
   void dispose() {
     _nameCtrl.dispose();
+    _emailCtrl.dispose();
     _phoneCtrl.dispose();
-    _otpCtrl.dispose();
     _pinCtrl.dispose();
+    _otpCtrl.dispose();
     super.dispose();
   }
 
@@ -861,76 +1196,107 @@ class _AuthScreenState extends State<AuthScreen> {
     }
   }
 
-  void _sendOtp() {
-    if (_phoneCtrl.text.trim().length < 9) {
-      setState(() => _error = 'Please enter a valid phone number first.');
+  Future<void> _sendEmailOtpOrLink() async {
+    if (_sendingOtp) return;
+    final email = _emailCtrl.text.trim();
+    if (!email.contains('@') || !email.contains('.')) {
+      setState(() => _error = 'Please enter a valid email address first.');
       return;
     }
+
     setState(() {
-      _otpSent = true;
+      _sendingOtp = true;
       _error = '';
     });
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('OTP sent to your phone number.')),
-    );
+
+    try {
+      await supabase.auth.signInWithOtp(
+        email: email,
+        shouldCreateUser: true,
+      );
+      if (!mounted) return;
+      setState(() {
+        _sendingOtp = false;
+        _otpSent = true;
+      });
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('OTP sent to $email. Check inbox or spam.')),
+      );
+    } on AuthException catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _sendingOtp = false;
+        _error = e.message;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _sendingOtp = false;
+        _error = 'Failed to send OTP: $e';
+      });
+    }
   }
 
-  void _submit() {
-    final phone = _phoneCtrl.text.trim();
+  Future<void> _registerAccount() async {
+    if (_verifying) return;
+    final email = _emailCtrl.text.trim();
     final pin = _pinCtrl.text.trim();
+    final otp = _otpCtrl.text.trim();
 
-    if (_forgotPinMode) {
-      if (phone.length < 9 ||
-          _otpCtrl.text.trim().length < 4 ||
-          pin.length != 4) {
-        setState(
-          () => _error = 'Enter phone number, OTP, and a new 4-digit PIN.',
-        );
-        return;
-      }
-      widget.onSuccess(
-        phone: phone,
-        pin: pin,
-        profilePhotoPath: _selectedPhotoPath,
-      );
+    if (!email.contains('@') || !email.contains('.')) {
+      setState(() => _error = 'Please enter a valid email address.');
+      return;
+    }
+    if (pin.length != 4) {
+      setState(() => _error = 'Please create a 4-digit PIN.');
+      return;
+    }
+    if (!_otpSent) {
+      setState(() => _error = 'Tap Send OTP first and enter the code sent to your email.');
+      return;
+    }
+    if (otp.length < 4) {
+      setState(() => _error = 'Please enter the OTP code sent to your email.');
       return;
     }
 
-    if (_isLoginMode) {
-      if (phone.length < 9 || pin.length != 4) {
-        setState(() => _error = 'Enter your phone number and 4-digit PIN.');
-        return;
-      }
-      widget.onSuccess(
-        phone: phone,
-        pin: pin,
-        profilePhotoPath: _selectedPhotoPath,
+    setState(() {
+      _verifying = true;
+      _error = '';
+    });
+
+    try {
+      await supabase.auth.verifyOTP(
+        email: email,
+        token: otp,
+        type: OtpType.email,
       );
-    } else {
-      if (_nameCtrl.text.trim().isEmpty ||
-          phone.length < 9 ||
-          _otpCtrl.text.trim().length < 4 ||
-          pin.length != 4) {
-        setState(
-          () => _error = 'Complete name, phone number, OTP, and 4-digit PIN.',
-        );
-        return;
-      }
-      widget.onSuccess(
+      if (!mounted) return;
+      setState(() => _verifying = false);
+      widget.onRegistered(
+        email: email,
+        pin: pin,
+        phone: _phoneCtrl.text.trim(),
         name: _nameCtrl.text.trim(),
-        phone: phone,
-        pin: pin,
         profilePhotoPath: _selectedPhotoPath,
       );
+    } on AuthException catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _verifying = false;
+        _error = e.message;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _verifying = false;
+        _error = 'OTP verification failed: $e';
+      });
     }
   }
 
   @override
   Widget build(BuildContext context) {
-    final titleText = _forgotPinMode
-        ? 'Reset PIN with OTP'
-        : (_isLoginMode ? 'Welcome Back' : 'Create Account');
-
     return Scaffold(
       backgroundColor: BDSColors.pureWhite,
       body: SafeArea(
@@ -947,71 +1313,7 @@ class _AuthScreenState extends State<AuthScreen> {
                     textAlign: TextAlign.center,
                     style: TextStyle(fontSize: 18, fontWeight: FontWeight.w500),
                   ),
-                  const SizedBox(height: 16),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: GestureDetector(
-                          onTap: () => setState(() {
-                            _isLoginMode = true;
-                            _forgotPinMode = false;
-                            _error = '';
-                          }),
-                          child: Container(
-                            padding: const EdgeInsets.symmetric(vertical: 12),
-                            decoration: BoxDecoration(
-                              color: _isLoginMode && !_forgotPinMode
-                                  ? BDSColors.primaryGreen
-                                  : BDSColors.lightGreyPill,
-                              borderRadius: BorderRadius.circular(12),
-                            ),
-                            child: Center(
-                              child: Text(
-                                'Login',
-                                style: TextStyle(
-                                  fontWeight: FontWeight.w500,
-                                  color: _isLoginMode && !_forgotPinMode
-                                      ? BDSColors.pureWhite
-                                      : BDSColors.blackText,
-                                ),
-                              ),
-                            ),
-                          ),
-                        ),
-                      ),
-                      const SizedBox(width: 10),
-                      Expanded(
-                        child: GestureDetector(
-                          onTap: () => setState(() {
-                            _isLoginMode = false;
-                            _forgotPinMode = false;
-                            _error = '';
-                          }),
-                          child: Container(
-                            padding: const EdgeInsets.symmetric(vertical: 12),
-                            decoration: BoxDecoration(
-                              color: !_isLoginMode && !_forgotPinMode
-                                  ? BDSColors.primaryGreen
-                                  : BDSColors.lightGreyPill,
-                              borderRadius: BorderRadius.circular(12),
-                            ),
-                            child: Center(
-                              child: Text(
-                                'Register',
-                                style: TextStyle(
-                                  fontWeight: FontWeight.w500,
-                                  color: !_isLoginMode && !_forgotPinMode
-                                      ? BDSColors.pureWhite
-                                      : BDSColors.blackText,
-                                ),
-                              ),
-                            ),
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 20),
+                  const SizedBox(height: 18),
                   GestureDetector(
                     onTap: _uploadProfilePicture,
                     child: Column(
@@ -1034,59 +1336,72 @@ class _AuthScreenState extends State<AuthScreen> {
                     ),
                   ),
                   const SizedBox(height: 16),
-                  Text(
-                    titleText,
-                    style: const TextStyle(
-                      fontSize: 20,
-                      fontWeight: FontWeight.w500,
+                  const Text(
+                    'Create Account',
+                    style: TextStyle(fontSize: 20, fontWeight: FontWeight.w500),
+                  ),
+                  const SizedBox(height: 4),
+                  const Text(
+                    'Verify your email with OTP / confirmation link and set your PIN.',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(fontSize: 13, color: BDSColors.greyText),
+                  ),
+                  const SizedBox(height: 16),
+                  TextField(
+                    controller: _nameCtrl,
+                    decoration: const InputDecoration(
+                      labelText: 'Full Name (Optional)',
+                      hintText: 'Enter full name',
+                      border: OutlineInputBorder(),
                     ),
                   ),
-                  const SizedBox(height: 14),
-                  if (!_isLoginMode && !_forgotPinMode) ...[
-                    TextField(
-                      controller: _nameCtrl,
-                      decoration: const InputDecoration(
-                        labelText: 'Full Name',
-                        hintText: 'Enter full name',
-                        border: OutlineInputBorder(),
-                      ),
-                    ),
-                    const SizedBox(height: 12),
-                  ],
+                  const SizedBox(height: 12),
                   Row(
                     children: [
                       Expanded(
                         child: TextField(
-                          controller: _phoneCtrl,
-                          keyboardType: TextInputType.phone,
+                          controller: _emailCtrl,
+                          keyboardType: TextInputType.emailAddress,
                           decoration: const InputDecoration(
-                            labelText: 'Phone Number',
-                            hintText: '07XXXXXXXX',
+                            labelText: 'Email Address',
+                            hintText: 'name@example.com',
                             border: OutlineInputBorder(),
                           ),
                         ),
                       ),
-                      if (!_isLoginMode || _forgotPinMode) ...[
-                        const SizedBox(width: 8),
-                        ElevatedButton(
-                          onPressed: _sendOtp,
-                          child: Text(_otpSent ? 'Resend OTP' : 'Send OTP'),
+                      const SizedBox(width: 8),
+                      ElevatedButton(
+                        onPressed: _sendingOtp ? null : _sendEmailOtpOrLink,
+                        child: Text(
+                          _sendingOtp
+                              ? 'Sending...'
+                              : (_otpSent ? 'Resend OTP' : 'Send OTP'),
                         ),
-                      ],
+                      ),
                     ],
                   ),
-                  if (!_isLoginMode || _forgotPinMode) ...[
+                  if (_otpSent) ...[
                     const SizedBox(height: 12),
                     TextField(
                       controller: _otpCtrl,
                       keyboardType: TextInputType.number,
                       decoration: const InputDecoration(
-                        labelText: 'OTP Code',
-                        hintText: 'Enter OTP',
+                        labelText: 'Email OTP Code',
+                        hintText: 'Enter OTP from email',
                         border: OutlineInputBorder(),
                       ),
                     ),
                   ],
+                  const SizedBox(height: 12),
+                  TextField(
+                    controller: _phoneCtrl,
+                    keyboardType: TextInputType.phone,
+                    decoration: const InputDecoration(
+                      labelText: 'Phone Number (Optional)',
+                      hintText: '07XXXXXXXX',
+                      border: OutlineInputBorder(),
+                    ),
+                  ),
                   const SizedBox(height: 12),
                   TextField(
                     controller: _pinCtrl,
@@ -1094,7 +1409,7 @@ class _AuthScreenState extends State<AuthScreen> {
                     obscureText: true,
                     maxLength: 4,
                     decoration: const InputDecoration(
-                      labelText: '4-Digit PIN',
+                      labelText: 'Create 4-Digit PIN',
                       hintText: '****',
                       border: OutlineInputBorder(),
                     ),
@@ -1112,27 +1427,22 @@ class _AuthScreenState extends State<AuthScreen> {
                     width: double.infinity,
                     height: 48,
                     child: ElevatedButton(
-                      onPressed: _submit,
+                      onPressed: _verifying ? null : _registerAccount,
                       child: Text(
-                        _forgotPinMode
-                            ? 'Save New PIN'
-                            : (_isLoginMode ? 'Login' : 'Register'),
+                        _verifying ? 'Verifying...' : 'Register & Confirm Email',
                       ),
                     ),
                   ),
-                  const SizedBox(height: 8),
-                  TextButton(
-                    onPressed: () => setState(() {
-                      _forgotPinMode = !_forgotPinMode;
-                      _error = '';
-                    }),
-                    child: Text(
-                      _forgotPinMode
-                          ? 'Back to Login'
-                          : 'Forgot PIN with OTP?',
-                      style: const TextStyle(color: BDSColors.primaryGreen),
+                  if (widget.onGoToLogin != null) ...[
+                    const SizedBox(height: 10),
+                    TextButton(
+                      onPressed: widget.onGoToLogin,
+                      child: const Text(
+                        'Already have an account? Login with PIN',
+                        style: TextStyle(color: BDSColors.primaryGreen),
+                      ),
                     ),
-                  ),
+                  ],
                 ],
               ),
             ),
@@ -1143,9 +1453,302 @@ class _AuthScreenState extends State<AuthScreen> {
   }
 }
 
+class PinOnlyLoginPage extends StatefulWidget {
+  final String savedEmail;
+  final String expectedPin;
+  final ValueChanged<String> onLoginSuccess;
+  final ValueChanged<String> onResetPinSuccess;
+  final VoidCallback onRegisterAccountTap;
+
+  const PinOnlyLoginPage({
+    super.key,
+    required this.savedEmail,
+    required this.expectedPin,
+    required this.onLoginSuccess,
+    required this.onResetPinSuccess,
+    required this.onRegisterAccountTap,
+  });
+
+  @override
+  State<PinOnlyLoginPage> createState() => _PinOnlyLoginPageState();
+}
+
+class _PinOnlyLoginPageState extends State<PinOnlyLoginPage> {
+  final _pinCtrl = TextEditingController();
+  final _resetOtpCtrl = TextEditingController();
+  final _newPinCtrl = TextEditingController();
+
+  bool _forgotPinMode = false;
+  bool _sendingReset = false;
+  bool _verifyingReset = false;
+  bool _resetLinkSent = false;
+  String _error = '';
+
+  @override
+  void dispose() {
+    _pinCtrl.dispose();
+    _resetOtpCtrl.dispose();
+    _newPinCtrl.dispose();
+    super.dispose();
+  }
+
+  void _loginWithPinOnly() {
+    final enteredPin = _pinCtrl.text.trim();
+    if (enteredPin.length != 4) {
+      setState(() => _error = 'Enter your 4-digit PIN.');
+      return;
+    }
+    if (enteredPin != widget.expectedPin) {
+      setState(
+        () => _error =
+            'Incorrect PIN. Access denied — try again or use Forgot PIN to send a new one to your email.',
+      );
+      return;
+    }
+    setState(() => _error = '');
+    widget.onLoginSuccess(enteredPin);
+  }
+
+  Future<void> _sendForgotPinEmail() async {
+    if (_sendingReset) return;
+    final targetEmail = widget.savedEmail.trim();
+    if (targetEmail.isEmpty || !targetEmail.contains('@')) {
+      setState(() => _error = 'No registered email found. Register an account first.');
+      return;
+    }
+
+    setState(() {
+      _sendingReset = true;
+      _error = '';
+    });
+
+    try {
+      await supabase.auth.signInWithOtp(
+        email: targetEmail,
+        shouldCreateUser: false,
+      );
+      if (!mounted) return;
+      setState(() {
+        _sendingReset = false;
+        _resetLinkSent = true;
+      });
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('OTP sent to $targetEmail.')),
+      );
+    } on AuthException catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _sendingReset = false;
+        _error = e.message;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _sendingReset = false;
+        _error = 'Failed to send reset OTP: $e';
+      });
+    }
+  }
+
+  Future<void> _confirmNewPin() async {
+    if (_verifyingReset) return;
+    final otp = _resetOtpCtrl.text.trim();
+    final newPin = _newPinCtrl.text.trim();
+    final targetEmail = widget.savedEmail.trim();
+
+    if (!_resetLinkSent) {
+      setState(() => _error = 'Send the reset link/OTP to your email first.');
+      return;
+    }
+    if (otp.length < 4) {
+      setState(() => _error = 'Enter the OTP code sent to your email.');
+      return;
+    }
+    if (newPin.length != 4) {
+      setState(() => _error = 'Enter a new 4-digit PIN.');
+      return;
+    }
+
+    setState(() {
+      _verifyingReset = true;
+      _error = '';
+    });
+
+    try {
+      await supabase.auth.verifyOTP(
+        email: targetEmail,
+        token: otp,
+        type: OtpType.email,
+      );
+      if (!mounted) return;
+      setState(() => _verifyingReset = false);
+      widget.onResetPinSuccess(newPin);
+    } on AuthException catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _verifyingReset = false;
+        _error = e.message;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _verifyingReset = false;
+        _error = 'Failed to verify OTP: $e';
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: BDSColors.pureWhite,
+      body: SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.all(20),
+          child: Column(
+            children: [
+              Expanded(
+                child: Center(
+                  child: SingleChildScrollView(
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 440),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          const Text(
+                            Catalogue68.appName,
+                            textAlign: TextAlign.center,
+                            style: TextStyle(fontSize: 18, fontWeight: FontWeight.w500),
+                          ),
+                          const SizedBox(height: 16),
+                          Text(
+                            _forgotPinMode ? 'Forgot PIN' : 'Welcome Back',
+                            textAlign: TextAlign.center,
+                            style: const TextStyle(fontSize: 21, fontWeight: FontWeight.w500),
+                          ),
+                          const SizedBox(height: 6),
+                          Text(
+                            _forgotPinMode
+                                ? 'We send a new PIN reset link & OTP to your registered email.'
+                                : 'Enter your PIN to login directly.',
+                            textAlign: TextAlign.center,
+                            style: const TextStyle(fontSize: 13, color: BDSColors.greyText),
+                          ),
+                          const SizedBox(height: 22),
+                          if (!_forgotPinMode) ...[
+                            TextField(
+                              controller: _pinCtrl,
+                              keyboardType: TextInputType.number,
+                              obscureText: true,
+                              maxLength: 4,
+                              textAlign: TextAlign.center,
+                              decoration: const InputDecoration(
+                                labelText: 'Enter PIN',
+                                hintText: '****',
+                                border: OutlineInputBorder(),
+                              ),
+                            ),
+                          ] else ...[
+                            ElevatedButton.icon(
+                              onPressed: _sendingReset ? null : _sendForgotPinEmail,
+                              icon: const Icon(Icons.mark_email_read),
+                              label: Text(
+                                _sendingReset
+                                    ? 'Sending...'
+                                    : (_resetLinkSent
+                                        ? 'Resend Email Link & OTP'
+                                        : 'Send New PIN Link & OTP to Email'),
+                              ),
+                            ),
+                            const SizedBox(height: 12),
+                            TextField(
+                              controller: _resetOtpCtrl,
+                              keyboardType: TextInputType.number,
+                              decoration: const InputDecoration(
+                                labelText: 'Email OTP Code',
+                                hintText: 'Enter OTP from email',
+                                border: OutlineInputBorder(),
+                              ),
+                            ),
+                            const SizedBox(height: 12),
+                            TextField(
+                              controller: _newPinCtrl,
+                              keyboardType: TextInputType.number,
+                              obscureText: true,
+                              maxLength: 4,
+                              decoration: const InputDecoration(
+                                labelText: 'New 4-Digit PIN',
+                                hintText: '****',
+                                border: OutlineInputBorder(),
+                              ),
+                            ),
+                          ],
+                          if (_error.isNotEmpty) ...[
+                            const SizedBox(height: 8),
+                            Text(
+                              _error,
+                              textAlign: TextAlign.center,
+                              style: const TextStyle(color: BDSColors.dangerRed),
+                            ),
+                          ],
+                          const SizedBox(height: 14),
+                          SizedBox(
+                            height: 48,
+                            child: ElevatedButton(
+                              onPressed: _forgotPinMode
+                                  ? (_verifyingReset ? null : _confirmNewPin)
+                                  : _loginWithPinOnly,
+                              child: Text(
+                                _forgotPinMode
+                                    ? (_verifyingReset
+                                        ? 'Verifying...'
+                                        : 'Set New PIN & Login')
+                                    : 'Login',
+                              ),
+                            ),
+                          ),
+                          const SizedBox(height: 8),
+                          TextButton(
+                            onPressed: () => setState(() {
+                              _forgotPinMode = !_forgotPinMode;
+                              _error = '';
+                            }),
+                            child: Text(
+                              _forgotPinMode ? 'Back to PIN Login' : 'Forgot PIN?',
+                              style: const TextStyle(color: BDSColors.primaryGreen),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+              SizedBox(
+                width: double.infinity,
+                height: 46,
+                child: OutlinedButton(
+                  onPressed: widget.onRegisterAccountTap,
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: BDSColors.primaryGreen,
+                    side: const BorderSide(color: BDSColors.primaryGreen, width: 1.4),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                  ),
+                  child: const Text('Register Account'),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 class MainShellScreen extends StatefulWidget {
   final String userName;
   final String userPhone;
+  final String userEmail;
   final String? profilePhotoPath;
   final bool isAdmin;
   final bool storeOpen;
@@ -1159,6 +1762,7 @@ class MainShellScreen extends StatefulWidget {
   final ValueChanged<OfferModel> onAddOffer;
   final ValueChanged<OfferModel> onEditOffer;
   final ValueChanged<String> onDeleteOffer;
+  final VoidCallback onResetDefaultOffers;
   final ValueChanged<AdItem> onAddAd;
   final ValueChanged<int> onRemoveAd;
   final ValueChanged<OrderRecord> onRecordStkAttempt;
@@ -1168,6 +1772,7 @@ class MainShellScreen extends StatefulWidget {
     super.key,
     required this.userName,
     required this.userPhone,
+    required this.userEmail,
     required this.profilePhotoPath,
     required this.isAdmin,
     required this.storeOpen,
@@ -1181,6 +1786,7 @@ class MainShellScreen extends StatefulWidget {
     required this.onAddOffer,
     required this.onEditOffer,
     required this.onDeleteOffer,
+    required this.onResetDefaultOffers,
     required this.onAddAd,
     required this.onRemoveAd,
     required this.onRecordStkAttempt,
@@ -1215,6 +1821,7 @@ class _MainShellScreenState extends State<MainShellScreen> {
         builder: (_) => AccountScreen(
           userName: widget.userName,
           userPhone: widget.userPhone,
+          userEmail: widget.userEmail,
           profilePhotoPath: widget.profilePhotoPath,
           isAdmin: widget.isAdmin,
           onUpdatePin: widget.onUpdatePin,
@@ -1226,6 +1833,7 @@ class _MainShellScreenState extends State<MainShellScreen> {
                     context,
                     MaterialPageRoute(
                       builder: (_) => AdminDashboardScreen(
+                        adminEmail: widget.userEmail,
                         storeOpen: widget.storeOpen,
                         offers: widget.offers,
                         ads: widget.ads,
@@ -1234,6 +1842,7 @@ class _MainShellScreenState extends State<MainShellScreen> {
                         onAddOffer: widget.onAddOffer,
                         onEditOffer: widget.onEditOffer,
                         onDeleteOffer: widget.onDeleteOffer,
+                        onResetDefaultOffers: widget.onResetDefaultOffers,
                         onAddAd: widget.onAddAd,
                         onRemoveAd: widget.onRemoveAd,
                       ),
@@ -1256,13 +1865,18 @@ class _MainShellScreenState extends State<MainShellScreen> {
         ads: widget.ads,
         onProfileTap: _openAccount,
         onNetworkTap: _openNetwork,
+        onJumpToSupport: () => setState(() => _navIndex = 3),
       ),
-      const ReferTabScreen(),
+      ReferTabScreen(
+        onBackHome: () => setState(() => _navIndex = 0),
+      ),
       HistoryTabScreen(
         orders: widget.orders,
         onClearOrders: widget.onClearOrders,
       ),
-      const SupportTabScreen(),
+      SupportTabScreen(
+        onBackHome: () => setState(() => _navIndex = 0),
+      ),
     ];
 
     return Scaffold(
@@ -1271,18 +1885,15 @@ class _MainShellScreenState extends State<MainShellScreen> {
       bottomNavigationBar: BottomNavigationBar(
         currentIndex: _navIndex,
         type: BottomNavigationBarType.fixed,
-        backgroundColor: BDSColors.pureWhite,
-        selectedItemColor: BDSColors.primaryGreen,
-        unselectedItemColor: BDSColors.blackText,
+        backgroundColor: const Color(0xFF0B0E11),
+        selectedItemColor: BDSColors.lightGreenAccent,
+        unselectedItemColor: BDSColors.pureWhite,
         onTap: (idx) => setState(() => _navIndex = idx),
         items: const [
           BottomNavigationBarItem(icon: Icon(Icons.home), label: 'Home'),
           BottomNavigationBarItem(icon: Icon(Icons.link), label: 'Refer'),
           BottomNavigationBarItem(icon: Icon(Icons.history), label: 'History'),
-          BottomNavigationBarItem(
-            icon: Icon(Icons.support_agent),
-            label: 'Support',
-          ),
+          BottomNavigationBarItem(icon: Icon(Icons.support_agent), label: 'Support'),
         ],
       ),
     );
@@ -1296,6 +1907,7 @@ class HomeTabScreen extends StatelessWidget {
   final List<AdItem> ads;
   final VoidCallback onProfileTap;
   final ValueChanged<String> onNetworkTap;
+  final VoidCallback onJumpToSupport;
 
   const HomeTabScreen({
     super.key,
@@ -1305,97 +1917,244 @@ class HomeTabScreen extends StatelessWidget {
     required this.ads,
     required this.onProfileTap,
     required this.onNetworkTap,
+    required this.onJumpToSupport,
   });
 
-  Widget _buildCompanyLogo(String company) {
-    switch (company) {
-      case 'SAFARICOM':
-        return Container(
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-          decoration: BoxDecoration(
-            color: BDSColors.lightGreenBadgeBg,
-            borderRadius: BorderRadius.circular(20),
+  Widget _buildPromoBanner(BuildContext context) {
+    final primaryAd = ads.isNotEmpty
+        ? ads.first
+        : const AdItem(
+            id: 'ad_default',
+            title: 'Fast Data & Minutes A...',
+            subtitle: 'Instant M-Pesa STK Push checkout with clear bundle details.',
+            iconCodePoint: 0xe0e8,
+            mediaType: 'ad',
+          );
+
+    final hasImage = primaryAd.mediaType == 'image' &&
+        primaryAd.mediaPath != null &&
+        primaryAd.mediaPath!.isNotEmpty &&
+        File(primaryAd.mediaPath!).existsSync();
+
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        gradient: const LinearGradient(
+          colors: [Color(0xFFEAF9F1), Color(0xFF86EFAC)],
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+        ),
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: const Color(0xFFBBF7D0)),
+      ),
+      child: Row(
+        children: [
+          Container(
+            width: 56,
+            height: 56,
+            decoration: BoxDecoration(
+              color: BDSColors.pureWhite,
+              shape: BoxShape.circle,
+              border: Border.all(color: BDSColors.primaryGreen, width: 1.5),
+            ),
+            child: hasImage
+                ? ClipOval(
+                    child: Image.file(
+                      File(primaryAd.mediaPath!),
+                      fit: BoxFit.cover,
+                    ),
+                  )
+                : Icon(
+                    primaryAd.mediaType == 'video'
+                        ? Icons.play_circle_fill
+                        : Icons.bolt,
+                    color: const Color(0xFF16A34A),
+                    size: 30,
+                  ),
           ),
-          child: const Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(Icons.cell_tower, size: 16, color: BDSColors.primaryGreen),
-              SizedBox(width: 5),
-              Text(
-                'Safaricom',
-                style: TextStyle(color: BDSColors.primaryGreen, fontSize: 12),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  primaryAd.title,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    fontSize: 16,
+                    fontWeight: FontWeight.w700,
+                    color: BDSColors.blackText,
+                  ),
+                ),
+                const SizedBox(height: 3),
+                Text(
+                  primaryAd.subtitle,
+                  maxLines: 3,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w400,
+                    color: Color(0xFF1F2937),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(width: 10),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+            decoration: BoxDecoration(
+              color: const Color(0xFF14532D),
+              borderRadius: BorderRadius.circular(12),
+            ),
+            child: const Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  'STK',
+                  style: TextStyle(
+                    color: BDSColors.pureWhite,
+                    fontSize: 13,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                Text(
+                  'Push',
+                  style: TextStyle(
+                    color: BDSColors.pureWhite,
+                    fontSize: 13,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                SizedBox(height: 4),
+                Icon(Icons.check_circle, color: BDSColors.lightGreenAccent, size: 18),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildNetworkLogoHeader({
+    required String fallbackText,
+    required Color accentColor,
+    required IconData fallbackIcon,
+  }) {
+    return SizedBox(
+      height: 44,
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          Icon(fallbackIcon, color: accentColor, size: 22),
+          const SizedBox(width: 6),
+          Flexible(
+            child: Text(
+              fallbackText,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontSize: 18,
+                fontWeight: FontWeight.w800,
+                fontStyle: FontStyle.italic,
+                color: accentColor,
               ),
-            ],
+            ),
           ),
-        );
-      case 'AIRTEL':
-        return Container(
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-          decoration: BoxDecoration(
-            color: const Color(0xFFFDECEC),
-            borderRadius: BorderRadius.circular(20),
-          ),
-          child: const Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(
-                Icons.signal_cellular_alt,
-                size: 16,
-                color: BDSColors.dangerRed,
+          const SizedBox(width: 4),
+          Icon(Icons.signal_cellular_alt, color: accentColor, size: 16),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildNetworkCard({
+    required String company,
+    required String fallbackText,
+    required Color accentColor,
+    required IconData fallbackIcon,
+    required VoidCallback onTap,
+  }) {
+    return GestureDetector(
+      onTap: onTap,
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 12),
+        decoration: BoxDecoration(
+          color: BDSColors.pureWhite,
+          borderRadius: BorderRadius.circular(18),
+          border: Border.all(color: const Color(0xFFE5E7EB)),
+          boxShadow: [
+            BoxShadow(
+              color: Colors.black.withOpacity(0.06),
+              blurRadius: 10,
+              offset: const Offset(0, 3),
+            ),
+          ],
+        ),
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            _buildNetworkLogoHeader(
+              fallbackText: fallbackText,
+              accentColor: accentColor,
+              fallbackIcon: fallbackIcon,
+            ),
+            Column(
+              children: [
+                Text(
+                  company,
+                  style: const TextStyle(
+                    fontSize: 14,
+                    fontWeight: FontWeight.w700,
+                    color: BDSColors.blackText,
+                  ),
+                ),
+                const SizedBox(height: 2),
+                const Text(
+                  'Data · Airtime · Bundles',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w400,
+                    color: BDSColors.greyText,
+                  ),
+                ),
+              ],
+            ),
+            Container(
+              width: 106,
+              height: 32,
+              decoration: BoxDecoration(
+                color: accentColor,
+                borderRadius: BorderRadius.circular(16),
               ),
-              SizedBox(width: 5),
-              Text(
-                'Airtel',
-                style: TextStyle(color: BDSColors.dangerRed, fontSize: 12),
+              child: const Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Text(
+                    'Open',
+                    style: TextStyle(
+                      color: BDSColors.pureWhite,
+                      fontSize: 13,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  SizedBox(width: 4),
+                  Icon(Icons.arrow_forward, color: BDSColors.pureWhite, size: 15),
+                ],
               ),
-            ],
-          ),
-        );
-      case 'TELKOM':
-        return Container(
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-          decoration: BoxDecoration(
-            color: const Color(0xFFEAF2FE),
-            borderRadius: BorderRadius.circular(20),
-          ),
-          child: const Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(Icons.network_cell, size: 16, color: Color(0xFF1D4ED8)),
-              SizedBox(width: 5),
-              Text(
-                'Telkom',
-                style: TextStyle(color: Color(0xFF1D4ED8), fontSize: 12),
-              ),
-            ],
-          ),
-        );
-      default:
-        return Container(
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-          decoration: BoxDecoration(
-            color: BDSColors.amberBg,
-            borderRadius: BorderRadius.circular(20),
-          ),
-          child: const Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(Icons.router, size: 16, color: BDSColors.amberText),
-              SizedBox(width: 5),
-              Text(
-                'Faiba',
-                style: TextStyle(color: BDSColors.amberText, fontSize: 12),
-              ),
-            ],
-          ),
-        );
-    }
+            ),
+          ],
+        ),
+      ),
+    );
   }
 
   @override
   Widget build(BuildContext context) {
-    const companies = ['SAFARICOM', 'AIRTEL', 'TELKOM', 'FAIBA'];
-
     return SafeArea(
       child: SingleChildScrollView(
         padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
@@ -1405,47 +2164,89 @@ class HomeTabScreen extends StatelessWidget {
             Row(
               children: [
                 Container(
-                  width: 38,
-                  height: 38,
+                  width: 46,
+                  height: 46,
                   decoration: BoxDecoration(
-                    color: BDSColors.softGreenBg,
-                    borderRadius: BorderRadius.circular(10),
+                    color: BDSColors.pureWhite,
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(color: const Color(0xFF16A34A), width: 2),
                   ),
-                  child: const Icon(Icons.bolt, color: BDSColors.primaryGreen),
+                  child: const Center(
+                    child: Text(
+                      'BDS',
+                      style: TextStyle(
+                        color: Color(0xFF15803D),
+                        fontSize: 15,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                  ),
                 ),
                 const SizedBox(width: 10),
                 const Expanded(
-                  child: Text(
-                    Catalogue68.appName,
-                    style: TextStyle(fontSize: 15, fontWeight: FontWeight.w500),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        Catalogue68.displayBrandName,
+                        style: TextStyle(
+                          fontSize: 18,
+                          fontWeight: FontWeight.w700,
+                          color: BDSColors.blackText,
+                        ),
+                      ),
+                      Text(
+                        Catalogue68.brandSubline,
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w500,
+                          fontStyle: FontStyle.italic,
+                          color: Color(0xFF15803D),
+                        ),
+                      ),
+                    ],
                   ),
                 ),
                 GestureDetector(
                   onTap: onProfileTap,
                   child: buildAvatarWidget(
                     imagePath: profilePhotoPath,
-                    radius: 20,
-                    bgColor: BDSColors.primaryGreen,
+                    radius: 21,
+                    bgColor: const Color(0xFF111827),
                     iconColor: BDSColors.pureWhite,
                   ),
                 ),
               ],
             ),
-            const SizedBox(height: 16),
-            Text(
-              'Welcome Back, $userName',
-              style: const TextStyle(fontSize: 21, fontWeight: FontWeight.w500),
+            const SizedBox(height: 14),
+            const Row(
+              children: [
+                Text(
+                  'Welcome Back',
+                  style: TextStyle(
+                    fontSize: 25,
+                    fontWeight: FontWeight.w800,
+                    color: BDSColors.blackText,
+                  ),
+                ),
+                SizedBox(width: 6),
+                Text('👋', style: TextStyle(fontSize: 22)),
+              ],
             ),
-            const SizedBox(height: 4),
+            const SizedBox(height: 2),
             const Text(
               Catalogue68.tagline,
-              style: TextStyle(fontSize: 14, color: BDSColors.greyText),
+              style: TextStyle(
+                fontSize: 13.5,
+                fontWeight: FontWeight.w400,
+                color: Color(0xFF374151),
+              ),
             ),
             if (!storeOpen) ...[
-              const SizedBox(height: 12),
+              const SizedBox(height: 10),
               Container(
                 width: double.infinity,
-                padding: const EdgeInsets.all(12),
+                padding: const EdgeInsets.all(10),
                 decoration: BoxDecoration(
                   color: BDSColors.amberBg,
                   borderRadius: BorderRadius.circular(12),
@@ -1456,115 +2257,77 @@ class HomeTabScreen extends StatelessWidget {
                 ),
               ),
             ],
-            const SizedBox(height: 16),
-            SizedBox(
-              height: 128,
-              child: ListView.separated(
-                scrollDirection: Axis.horizontal,
-                itemCount: ads.length,
-                separatorBuilder: (_, __) => const SizedBox(width: 12),
-                itemBuilder: (context, idx) {
-                  final ad = ads[idx];
-                  return Container(
-                    width: 280,
-                    padding: const EdgeInsets.all(14),
-                    decoration: BoxDecoration(
-                      color: BDSColors.softGreenBg,
-                      borderRadius: BorderRadius.circular(16),
-                      border: Border.all(color: BDSColors.lightGreenAccent),
-                    ),
-                    child: Row(
-                      children: [
-                        Container(
-                          width: 56,
-                          height: 56,
-                          decoration: BoxDecoration(
-                            color: BDSColors.pureWhite,
-                            borderRadius: BorderRadius.circular(14),
-                          ),
-                          child: Icon(
-                            ad.icon,
-                            size: 30,
-                            color: BDSColors.primaryGreen,
-                          ),
-                        ),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          child: Column(
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                ad.title,
-                                style: const TextStyle(
-                                  fontSize: 14,
-                                  fontWeight: FontWeight.w500,
-                                ),
-                              ),
-                              const SizedBox(height: 4),
-                              Text(
-                                ad.subtitle,
-                                maxLines: 3,
-                                overflow: TextOverflow.ellipsis,
-                                style: const TextStyle(
-                                  fontSize: 12,
-                                  color: BDSColors.greyText,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ],
-                    ),
-                  );
-                },
-              ),
-            ),
-            const SizedBox(height: 18),
-            GridView.builder(
+            const SizedBox(height: 14),
+            _buildPromoBanner(context),
+            const SizedBox(height: 14),
+            GridView.count(
               shrinkWrap: true,
               physics: const NeverScrollableScrollPhysics(),
-              itemCount: companies.length,
-              gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-                crossAxisCount: 2,
-                mainAxisSpacing: 12,
-                crossAxisSpacing: 12,
-                childAspectRatio: 1.35,
+              crossAxisCount: 2,
+              mainAxisSpacing: 12,
+              crossAxisSpacing: 12,
+              childAspectRatio: 1.05,
+              children: [
+                _buildNetworkCard(
+                  company: 'SAFARICOM',
+                  fallbackText: 'Safaricom',
+                  accentColor: const Color(0xFF16A34A),
+                  fallbackIcon: Icons.cell_tower,
+                  onTap: () => onNetworkTap('SAFARICOM'),
+                ),
+                _buildNetworkCard(
+                  company: 'AIRTEL',
+                  fallbackText: 'airtel',
+                  accentColor: const Color(0xFFDC2626),
+                  fallbackIcon: Icons.signal_cellular_alt,
+                  onTap: () => onNetworkTap('AIRTEL'),
+                ),
+                _buildNetworkCard(
+                  company: 'TELKOM',
+                  fallbackText: 'Telkom',
+                  accentColor: const Color(0xFF0284C7),
+                  fallbackIcon: Icons.network_cell,
+                  onTap: () => onNetworkTap('TELKOM'),
+                ),
+                _buildNetworkCard(
+                  company: 'FAIBA',
+                  fallbackText: 'Faiba',
+                  accentColor: const Color(0xFFF59E0B),
+                  fallbackIcon: Icons.router,
+                  onTap: () => onNetworkTap('FAIBA'),
+                ),
+              ],
+            ),
+            const SizedBox(height: 14),
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+              decoration: BoxDecoration(
+                color: const Color(0xFFECFDF5),
+                borderRadius: BorderRadius.circular(24),
+                border: Border.all(color: const Color(0xFFBBF7D0)),
               ),
-              itemBuilder: (context, index) {
-                final company = companies[index];
-                return GestureDetector(
-                  onTap: () => onNetworkTap(company),
-                  child: Container(
-                    decoration: BoxDecoration(
-                      color: BDSColors.pureWhite,
-                      borderRadius: BorderRadius.circular(16),
-                      border: Border.all(color: BDSColors.cardBorder),
-                      boxShadow: [
-                        BoxShadow(
-                          color: Colors.black.withValues(alpha: 0.05),
-                          blurRadius: 8,
-                          offset: const Offset(0, 3),
-                        ),
-                      ],
-                    ),
-                    child: Column(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        _buildCompanyLogo(company),
-                        const SizedBox(height: 10),
-                        Text(
-                          company,
-                          style: const TextStyle(
-                            fontSize: 15,
-                            fontWeight: FontWeight.w500,
-                          ),
-                        ),
-                      ],
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  const Icon(Icons.verified_user, color: Color(0xFF16A34A), size: 20),
+                  const Expanded(
+                    child: Text(
+                      'Secure · Instant · Always Connected',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w500,
+                        color: Color(0xFF111827),
+                      ),
                     ),
                   ),
-                );
-              },
+                  GestureDetector(
+                    onTap: onJumpToSupport,
+                    child: const Icon(Icons.headset_mic, color: Color(0xFF111827), size: 20),
+                  ),
+                ],
+              ),
             ),
           ],
         ),
@@ -1587,123 +2350,278 @@ class NetworkOffersScreen extends StatelessWidget {
     required this.onRecordStkAttempt,
   });
 
+  String _formatKshPrice(OfferModel item) {
+    if (item.fixedPriceKes != null) {
+      return 'Ksh ${item.fixedPriceKes}';
+    }
+    if (item.priceLabel.toLowerCase().startsWith('kes ')) {
+      return 'Ksh ${item.priceLabel.substring(4)}';
+    }
+    return item.priceLabel;
+  }
+
+  String _badgeLabel(OfferModel item, int index) {
+    final lowerVal = item.validity.toLowerCase();
+    if (lowerVal.contains('11pm') || lowerVal.contains('midnight')) {
+      return 'Available 11PM – 7PM';
+    }
+    if (lowerVal.contains('1hr')) {
+      return '1 hour · Patamore';
+    }
+    if (lowerVal.contains('7days') || lowerVal.contains('30days')) {
+      return 'Once a day';
+    }
+    return index.isEven ? 'Many times' : 'Once a day';
+  }
+
+  bool _isAmberBadge(String badgeText) {
+    final lower = badgeText.toLowerCase();
+    return lower.contains('once a day') || lower.contains('available');
+  }
+
+  bool _isOfferAvailable(OfferModel item) {
+    if (!storeOpen) return false;
+    final lowerVal = item.validity.toLowerCase();
+    if (lowerVal.contains('unavailable')) return false;
+    return true;
+  }
+
   @override
   Widget build(BuildContext context) {
     final visibleOffers =
         offers.where((o) => o.network == network && o.isVisible).toList();
 
     return Scaffold(
-      backgroundColor: BDSColors.pureWhite,
+      backgroundColor: DataPageColors.pageBg,
       appBar: AppBar(
         backgroundColor: BDSColors.pureWhite,
-        title: Text(network),
-      ),
-      body: Column(
-        children: [
-          if (!storeOpen)
-            Container(
-              width: double.infinity,
-              color: BDSColors.amberBg,
-              padding: const EdgeInsets.all(10),
-              child: const Text(
-                'Store Closed: Browse only',
-                style: TextStyle(color: BDSColors.amberText),
+        elevation: 0,
+        scrolledUnderElevation: 0,
+        leading: Padding(
+          padding: const EdgeInsets.only(left: 10),
+          child: CircleAvatar(
+            backgroundColor: const Color(0xFFDCFCE7),
+            child: IconButton(
+              icon: const Icon(Icons.arrow_back, color: Color(0xFF15803D)),
+              onPressed: () => Navigator.pop(context),
+            ),
+          ),
+        ),
+        title: const Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              Catalogue68.displayBrandName,
+              style: TextStyle(
+                fontSize: 18,
+                fontWeight: FontWeight.w800,
+                color: DataPageColors.titleBlack,
               ),
             ),
-          Expanded(
-            child: ListView.separated(
-              padding: const EdgeInsets.all(16),
+            Text(
+              Catalogue68.brandSubline,
+              style: TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w500,
+                fontStyle: FontStyle.italic,
+                color: Color(0xFF15803D),
+              ),
+            ),
+          ],
+        ),
+        actions: [
+          Padding(
+            padding: const EdgeInsets.only(right: 12),
+            child: Badge(
+              label: Text('${visibleOffers.length}'),
+              backgroundColor: const Color(0xFFEF4444),
+              child: const CircleAvatar(
+                backgroundColor: Color(0xFFDCFCE7),
+                child: Icon(Icons.shopping_cart, color: Color(0xFF15803D), size: 20),
+              ),
+            ),
+          ),
+        ],
+      ),
+      body: visibleOffers.isEmpty
+          ? const Center(
+              child: Text(
+                'No active offers available for this network.',
+                style: TextStyle(
+                  fontSize: 14,
+                  fontWeight: FontWeight.w400,
+                  color: DataPageColors.subtitleGrey,
+                ),
+              ),
+            )
+          : GridView.builder(
+              padding: const EdgeInsets.fromLTRB(12, 10, 12, 76),
               itemCount: visibleOffers.length,
-              separatorBuilder: (_, __) => const SizedBox(height: 12),
+              gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                crossAxisCount: 2,
+                mainAxisSpacing: 12,
+                crossAxisSpacing: 12,
+                mainAxisExtent: 215,
+              ),
               itemBuilder: (context, index) {
                 final item = visibleOffers[index];
+                final badgeText = _badgeLabel(item, index);
+                final isAmber = _isAmberBadge(badgeText);
+                final available = _isOfferAvailable(item);
+                final priceText = _formatKshPrice(item);
+
                 return Container(
-                  padding: const EdgeInsets.all(14),
+                  padding: const EdgeInsets.fromLTRB(12, 10, 12, 12),
                   decoration: BoxDecoration(
-                    color: BDSColors.pureWhite,
+                    color: DataPageColors.cardBg,
                     borderRadius: BorderRadius.circular(16),
-                    border: Border.all(color: BDSColors.cardBorder),
+                    border: Border.all(
+                      color: DataPageColors.cardBorder,
+                      width: 1,
+                    ),
                     boxShadow: [
                       BoxShadow(
-                        color: Colors.black.withValues(alpha: 0.05),
-                        blurRadius: 8,
-                        offset: const Offset(0, 3),
+                        color: Colors.black.withOpacity(0.04),
+                        blurRadius: 6,
+                        offset: const Offset(0, 2),
                       ),
                     ],
                   ),
-                  child: Row(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Container(
-                        width: 44,
-                        height: 44,
+                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                         decoration: BoxDecoration(
-                          color: BDSColors.softGreenBg,
+                          color: isAmber
+                              ? DataPageColors.badgeAmberBg
+                              : DataPageColors.badgeGreenBg,
                           borderRadius: BorderRadius.circular(12),
                         ),
-                        child: const Icon(
-                          Icons.card_giftcard,
-                          color: BDSColors.primaryGreen,
+                        child: Text(
+                          badgeText,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w600,
+                            color: isAmber
+                                ? DataPageColors.badgeAmberText
+                                : DataPageColors.badgeGreenText,
+                          ),
                         ),
                       ),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              item.name,
-                              style: const TextStyle(
-                                fontSize: 15,
-                                fontWeight: FontWeight.w500,
-                              ),
-                            ),
-                            const SizedBox(height: 4),
-                            Text(
-                              '${item.priceLabel}  •  ${item.validity}',
-                              style: const TextStyle(
-                                fontSize: 13,
-                                color: BDSColors.greyText,
-                              ),
-                            ),
-                          ],
+                      const SizedBox(height: 6),
+                      Text(
+                        item.name,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontSize: 22,
+                          fontWeight: FontWeight.w800,
+                          color: DataPageColors.titleBlack,
+                          height: 1.15,
                         ),
                       ),
-                      const SizedBox(width: 8),
-                      OutlinedButton(
-                        onPressed: storeOpen
-                            ? () {
-                                Navigator.push(
-                                  context,
-                                  MaterialPageRoute(
-                                    builder: (_) => BuyConfirmScreen(
-                                      offer: item,
-                                      storeOpen: storeOpen,
-                                      onRecordStkAttempt: onRecordStkAttempt,
+                      const SizedBox(height: 3),
+                      Text(
+                        item.validity,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w400,
+                          color: DataPageColors.subtitleGrey,
+                        ),
+                      ),
+                      const Spacer(),
+                      Text(
+                        priceText,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontSize: 16,
+                          fontWeight: FontWeight.w800,
+                          color: DataPageColors.priceBlack,
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      SizedBox(
+                        width: double.infinity,
+                        height: 38,
+                        child: available
+                            ? ElevatedButton.icon(
+                                onPressed: () {
+                                  Navigator.push(
+                                    context,
+                                    MaterialPageRoute(
+                                      builder: (_) => BuyConfirmScreen(
+                                        offer: item,
+                                        storeOpen: storeOpen,
+                                        onRecordStkAttempt: onRecordStkAttempt,
+                                      ),
                                     ),
+                                  );
+                                },
+                                icon: const Icon(Icons.shopping_cart, size: 16),
+                                label: const Text(
+                                  'Buy',
+                                  style: TextStyle(
+                                    fontSize: 14,
+                                    fontWeight: FontWeight.w700,
+                                    color: DataPageColors.buyTextWhite,
                                   ),
-                                );
-                              }
-                            : null,
-                        style: OutlinedButton.styleFrom(
-                          backgroundColor: BDSColors.pureWhite,
-                          foregroundColor: BDSColors.primaryGreen,
-                          side: const BorderSide(
-                            color: BDSColors.primaryGreen,
-                            width: 1.4,
-                          ),
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(12),
-                          ),
-                        ),
-                        child: const Text('Buy'),
+                                ),
+                                style: ElevatedButton.styleFrom(
+                                  backgroundColor: DataPageColors.buyButtonGreen,
+                                  foregroundColor: DataPageColors.buyTextWhite,
+                                  elevation: 0,
+                                  padding: EdgeInsets.zero,
+                                  shape: RoundedRectangleBorder(
+                                    borderRadius: BorderRadius.circular(10),
+                                  ),
+                                ),
+                              )
+                            : OutlinedButton.icon(
+                                onPressed: null,
+                                icon: const Icon(Icons.access_time, size: 15),
+                                label: const Text(
+                                  'Unavailable now',
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w500,
+                                    color: DataPageColors.unavailableText,
+                                  ),
+                                ),
+                                style: OutlinedButton.styleFrom(
+                                  backgroundColor: DataPageColors.cardBg,
+                                  disabledForegroundColor:
+                                      DataPageColors.unavailableText,
+                                  side: const BorderSide(
+                                    color: DataPageColors.unavailableBorder,
+                                    width: 1,
+                                  ),
+                                  padding: EdgeInsets.zero,
+                                  shape: RoundedRectangleBorder(
+                                    borderRadius: BorderRadius.circular(10),
+                                  ),
+                                ),
+                              ),
                       ),
                     ],
                   ),
                 );
               },
             ),
-          ),
-        ],
+      floatingActionButton: FloatingActionButton.extended(
+        onPressed: () => openWhatsAppDirect(context),
+        backgroundColor: const Color(0xFF15803D),
+        foregroundColor: BDSColors.pureWhite,
+        icon: const Icon(Icons.chat_bubble_outline),
+        label: const Text(
+          'Chat',
+          style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700),
+        ),
       ),
     );
   }
@@ -1727,9 +2645,9 @@ class BuyConfirmScreen extends StatefulWidget {
 
 class _BuyConfirmScreenState extends State<BuyConfirmScreen> {
   final _formKey = GlobalKey<FormState>();
-  final _recipientCtrl = TextEditingController();
   final _paymentCtrl = TextEditingController();
   final _amountCtrl = TextEditingController();
+  bool _isSending = false;
   String _statusMsg = '';
 
   @override
@@ -1742,7 +2660,6 @@ class _BuyConfirmScreenState extends State<BuyConfirmScreen> {
 
   @override
   void dispose() {
-    _recipientCtrl.dispose();
     _paymentCtrl.dispose();
     _amountCtrl.dispose();
     super.dispose();
@@ -1771,37 +2688,75 @@ class _BuyConfirmScreenState extends State<BuyConfirmScreen> {
     return null;
   }
 
-  void _confirmAndPay() {
+  Future<void> _confirmAndPay() async {
+    if (_isSending) return;
     if (!widget.storeOpen) {
-      setState(
-        () => _statusMsg = 'Store is currently closed. Orders are disabled.',
-      );
+      setState(() => _statusMsg = 'Store is currently closed. Orders are disabled.');
       return;
     }
     if (!_formKey.currentState!.validate()) return;
 
     final amount = int.parse(_amountCtrl.text.trim());
     final orderId = 'ORD-${DateTime.now().millisecondsSinceEpoch}';
-
-    widget.onRecordStkAttempt(
-      OrderRecord(
-        orderId: orderId,
-        network: widget.offer.network,
-        bundleName: widget.offer.name,
-        recipientPhone: _recipientCtrl.text.trim(),
-        paymentPhone: _paymentCtrl.text.trim(),
-        amountKes: amount,
-        paymentRef: 'Awaiting Daraja Callback',
-        dateLabel: 'Just now',
-        paymentStatus: 'Pending Callback Verification',
-        deliveryStatus: 'Waiting Provider Confirmation',
-      ),
-    );
+    final paymentPhone = _paymentCtrl.text.trim();
 
     setState(() {
-      _statusMsg =
-          'STK Push request logged ($orderId). Connect the Daraja backend to verify callback before confirming delivery.';
+      _isSending = true;
+      _statusMsg = 'Sending M-Pesa STK Push prompt...';
     });
+
+    try {
+      final response = await MpesaService.sendStkPush(
+        phone: paymentPhone,
+        amount: amount,
+        orderId: orderId,
+      );
+
+      final stkMap = response['stk'] is Map ? response['stk'] as Map : <dynamic, dynamic>{};
+      final checkoutId = stkMap['CheckoutRequestID']?.toString() ?? 'Awaiting Daraja Callback';
+      final customerMsg = stkMap['CustomerMessage']?.toString() ??
+          'STK Push sent. Enter your M-Pesa PIN on your phone.';
+
+      widget.onRecordStkAttempt(
+        OrderRecord(
+          orderId: orderId,
+          network: widget.offer.network,
+          bundleName: widget.offer.name,
+          paymentPhone: paymentPhone,
+          amountKes: amount,
+          paymentRef: checkoutId,
+          dateLabel: 'Just now',
+          paymentStatus: 'STK Prompt Sent - Awaiting Callback',
+          deliveryStatus: 'Waiting Payment Confirmation',
+        ),
+      );
+
+      if (!mounted) return;
+      setState(() {
+        _isSending = false;
+        _statusMsg = '$customerMsg ($orderId)';
+      });
+    } catch (e) {
+      widget.onRecordStkAttempt(
+        OrderRecord(
+          orderId: orderId,
+          network: widget.offer.network,
+          bundleName: widget.offer.name,
+          paymentPhone: paymentPhone,
+          amountKes: amount,
+          paymentRef: 'STK Request Failed',
+          dateLabel: 'Just now',
+          paymentStatus: 'Failed to Initiate STK Push',
+          deliveryStatus: 'Not Sent',
+        ),
+      );
+
+      if (!mounted) return;
+      setState(() {
+        _isSending = false;
+        _statusMsg = 'Error: ${e.toString().replaceFirst('Exception: ', '')}';
+      });
+    }
   }
 
   @override
@@ -1843,17 +2798,6 @@ class _BuyConfirmScreenState extends State<BuyConfirmScreen> {
               ),
               const SizedBox(height: 14),
               TextFormField(
-                controller: _recipientCtrl,
-                keyboardType: TextInputType.phone,
-                validator: _validatePhone,
-                decoration: const InputDecoration(
-                  labelText: 'Recipient Phone Number',
-                  hintText: '07XXXXXXXX',
-                  border: OutlineInputBorder(),
-                ),
-              ),
-              const SizedBox(height: 12),
-              TextFormField(
                 controller: _paymentCtrl,
                 keyboardType: TextInputType.phone,
                 validator: _validatePhone,
@@ -1879,8 +2823,8 @@ class _BuyConfirmScreenState extends State<BuyConfirmScreen> {
                 width: double.infinity,
                 height: 48,
                 child: ElevatedButton(
-                  onPressed: _confirmAndPay,
-                  child: const Text('Confirm & Pay'),
+                  onPressed: _isSending ? null : _confirmAndPay,
+                  child: Text(_isSending ? 'Sending STK Push...' : 'Confirm & Pay'),
                 ),
               ),
               if (_statusMsg.isNotEmpty) ...[
@@ -1889,12 +2833,12 @@ class _BuyConfirmScreenState extends State<BuyConfirmScreen> {
                   width: double.infinity,
                   padding: const EdgeInsets.all(14),
                   decoration: BoxDecoration(
-                    color: BDSColors.amberBg,
+                    color: BDSColors.softGreenBg,
                     borderRadius: BorderRadius.circular(12),
                   ),
                   child: Text(
                     _statusMsg,
-                    style: const TextStyle(color: BDSColors.amberText),
+                    style: const TextStyle(color: BDSColors.blackText),
                   ),
                 ),
               ],
@@ -1907,22 +2851,33 @@ class _BuyConfirmScreenState extends State<BuyConfirmScreen> {
 }
 
 class ReferTabScreen extends StatefulWidget {
-  const ReferTabScreen({super.key});
+  final VoidCallback? onBackHome;
+
+  const ReferTabScreen({super.key, this.onBackHome});
 
   @override
   State<ReferTabScreen> createState() => _ReferTabScreenState();
 }
 
 class _ReferTabScreenState extends State<ReferTabScreen> {
-  String _generatedLink = '${Catalogue68.appDownloadBaseUrl}?ref=app';
+  String _generatedLink = Catalogue68.appDownloadBaseUrl;
+
+  String _resolveDownloadLink() {
+    final baseUrl = Catalogue68.appDownloadBaseUrl.trim();
+    if (baseUrl.contains('drive.google.com') || baseUrl.contains('docs.google.com')) {
+      return baseUrl;
+    }
+    final token = DateTime.now().millisecondsSinceEpoch.toRadixString(36);
+    final separator = baseUrl.contains('?') ? '&' : '?';
+    return '$baseUrl${separator}share=$token';
+  }
 
   void _generateAppDownloadLink() {
-    final token = DateTime.now().millisecondsSinceEpoch.toRadixString(36);
     setState(() {
-      _generatedLink = '${Catalogue68.appDownloadBaseUrl}?share=$token';
+      _generatedLink = _resolveDownloadLink();
     });
     ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('App download link generated.')),
+      const SnackBar(content: Text('App download link ready.')),
     );
   }
 
@@ -1933,85 +2888,267 @@ class _ReferTabScreenState extends State<ReferTabScreen> {
     );
   }
 
+  Widget _stepRow(String numText, String desc) {
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        CircleAvatar(
+          radius: 13,
+          backgroundColor: const Color(0xFF16A34A),
+          child: Text(
+            numText,
+            style: const TextStyle(
+              color: BDSColors.pureWhite,
+              fontSize: 12,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+        ),
+        const SizedBox(width: 10),
+        Expanded(
+          child: Text(
+            desc,
+            style: const TextStyle(
+              fontSize: 13,
+              fontWeight: FontWeight.w400,
+              color: Color(0xFF1F2937),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: BDSColors.pureWhite,
-      appBar: AppBar(
-        backgroundColor: BDSColors.pureWhite,
-        title: const Text('Refer'),
-      ),
-      body: ListView(
-        padding: const EdgeInsets.all(16),
-        children: [
-          const Text(
-            'Share the App Download Link',
-            style: TextStyle(
-              fontSize: 20,
-              fontWeight: FontWeight.w500,
-              color: BDSColors.primaryGreen,
-            ),
-          ),
-          const SizedBox(height: 8),
-          const Text(
-            'Generate a download link for Bingwa Data Swift and share it with friends so they can download the app.',
-            style: TextStyle(color: BDSColors.greyText),
-          ),
-          const SizedBox(height: 16),
-          Container(
-            padding: const EdgeInsets.all(14),
-            decoration: BoxDecoration(
-              color: BDSColors.softGreenBg,
-              borderRadius: BorderRadius.circular(14),
-              border: Border.all(color: BDSColors.lightGreenAccent),
-            ),
-            child: SelectableText(
-              _generatedLink,
-              style: const TextStyle(fontSize: 14),
-            ),
-          ),
-          const SizedBox(height: 14),
-          SizedBox(
-            width: double.infinity,
-            height: 46,
-            child: ElevatedButton.icon(
-              onPressed: _generateAppDownloadLink,
-              icon: const Icon(Icons.refresh),
-              label: const Text('Generate Download Link'),
-            ),
-          ),
-          const SizedBox(height: 10),
-          SizedBox(
-            width: double.infinity,
-            height: 46,
-            child: OutlinedButton.icon(
-              onPressed: _copyLink,
-              icon: const Icon(Icons.copy, color: BDSColors.primaryGreen),
-              label: const Text(
-                'Copy Download Link',
-                style: TextStyle(color: BDSColors.primaryGreen),
+      backgroundColor: const Color(0xFFF0FDF4),
+      body: SafeArea(
+        child: Column(
+          children: [
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
+              decoration: const BoxDecoration(
+                gradient: LinearGradient(
+                  colors: [Color(0xFF15803D), Color(0xFF22C55E)],
+                  begin: Alignment.centerLeft,
+                  end: Alignment.centerRight,
+                ),
               ),
-              style: OutlinedButton.styleFrom(
-                side: const BorderSide(color: BDSColors.primaryGreen),
+              child: Row(
+                children: [
+                  GestureDetector(
+                    onTap: widget.onBackHome,
+                    child: const Icon(Icons.arrow_back, color: BDSColors.pureWhite),
+                  ),
+                  const SizedBox(width: 14),
+                  const Expanded(
+                    child: Text(
+                      'Refer',
+                      style: TextStyle(
+                        color: BDSColors.pureWhite,
+                        fontSize: 20,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ),
+                  GestureDetector(
+                    onTap: _copyLink,
+                    child: const Icon(Icons.share, color: BDSColors.pureWhite),
+                  ),
+                ],
               ),
             ),
-          ),
-          const SizedBox(height: 20),
-          const Text(
-            'How It Works',
-            style: TextStyle(fontSize: 16, fontWeight: FontWeight.w500),
-          ),
-          const SizedBox(height: 8),
-          const Text(
-            '1. Tap Generate Download Link to create a fresh app download link.',
-          ),
-          const SizedBox(height: 6),
-          const Text('2. Tap Copy Download Link and paste it in your chats.'),
-          const SizedBox(height: 6),
-          const Text(
-            '3. Friends open the link directly to download Bingwa Data Swift.',
-          ),
-        ],
+            Expanded(
+              child: ListView(
+                padding: const EdgeInsets.all(14),
+                children: [
+                  Container(
+                    padding: const EdgeInsets.all(16),
+                    decoration: BoxDecoration(
+                      color: BDSColors.pureWhite,
+                      borderRadius: BorderRadius.circular(20),
+                      boxShadow: [
+                        BoxShadow(
+                          color: Colors.black.withOpacity(0.05),
+                          blurRadius: 10,
+                          offset: const Offset(0, 3),
+                        ),
+                      ],
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Container(
+                              width: 78,
+                              height: 78,
+                              decoration: BoxDecoration(
+                                color: const Color(0xFFDCFCE7),
+                                borderRadius: BorderRadius.circular(18),
+                              ),
+                              child: const Icon(
+                                Icons.group,
+                                size: 44,
+                                color: Color(0xFF15803D),
+                              ),
+                            ),
+                            const SizedBox(width: 10),
+                            Container(
+                              width: 3,
+                              height: 112,
+                              color: const Color(0xFF86EFAC),
+                            ),
+                            const SizedBox(width: 10),
+                            const Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    'Share the App',
+                                    style: TextStyle(
+                                      fontSize: 21,
+                                      fontWeight: FontWeight.w800,
+                                      color: BDSColors.blackText,
+                                    ),
+                                  ),
+                                  Text(
+                                    'Download Link',
+                                    style: TextStyle(
+                                      fontSize: 21,
+                                      fontWeight: FontWeight.w800,
+                                      color: Color(0xFF15803D),
+                                    ),
+                                  ),
+                                  SizedBox(height: 6),
+                                  Text(
+                                    'Generate a download link for Bingwa Data Swift and share it with friends so they can download the app.',
+                                    style: TextStyle(
+                                      fontSize: 12.5,
+                                      color: Color(0xFF374151),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 16),
+                        Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFFDCFCE7),
+                            borderRadius: BorderRadius.circular(14),
+                            border: Border.all(color: const Color(0xFF86EFAC)),
+                          ),
+                          child: Row(
+                            children: [
+                              const Icon(Icons.link, color: Color(0xFF15803D)),
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: SelectableText(
+                                  _generatedLink,
+                                  style: const TextStyle(
+                                    fontSize: 12.5,
+                                    fontWeight: FontWeight.w500,
+                                    color: BDSColors.blackText,
+                                  ),
+                                ),
+                              ),
+                              GestureDetector(
+                                onTap: _copyLink,
+                                child: const Icon(Icons.copy, color: Color(0xFF15803D), size: 20),
+                              ),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(height: 14),
+                        SizedBox(
+                          width: double.infinity,
+                          height: 48,
+                          child: ElevatedButton.icon(
+                            onPressed: _generateAppDownloadLink,
+                            icon: const Icon(Icons.refresh),
+                            label: const Text(
+                              'Generate Download Link',
+                              style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
+                            ),
+                            style: ElevatedButton.styleFrom(
+                              backgroundColor: const Color(0xFF15803D),
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(24),
+                              ),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(height: 10),
+                        SizedBox(
+                          width: double.infinity,
+                          height: 48,
+                          child: OutlinedButton.icon(
+                            onPressed: _copyLink,
+                            icon: const Icon(Icons.copy, color: Color(0xFF15803D)),
+                            label: const Text(
+                              'Copy Download Link',
+                              style: TextStyle(
+                                color: Color(0xFF15803D),
+                                fontSize: 15,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                            style: OutlinedButton.styleFrom(
+                              side: const BorderSide(color: Color(0xFF15803D), width: 1.5),
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(24),
+                              ),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(height: 16),
+                        Container(
+                          padding: const EdgeInsets.all(14),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFFF0FDF4),
+                            borderRadius: BorderRadius.circular(16),
+                            border: Border.all(color: const Color(0xFFBBF7D0)),
+                          ),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              const Row(
+                                children: [
+                                  Icon(Icons.lightbulb, color: Color(0xFF16A34A), size: 20),
+                                  SizedBox(width: 6),
+                                  Text(
+                                    'How It Works',
+                                    style: TextStyle(
+                                      fontSize: 17,
+                                      fontWeight: FontWeight.w800,
+                                      color: Color(0xFF15803D),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                              const SizedBox(height: 10),
+                              _stepRow('1', 'Tap Generate Download Link to create a fresh app download link.'),
+                              const SizedBox(height: 8),
+                              _stepRow('2', 'Tap Copy Download Link and paste it in your chats.'),
+                              const SizedBox(height: 8),
+                              _stepRow('3', 'Friends open the link directly to download Bingwa Data Swift.'),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -2038,30 +3175,20 @@ class HistoryTabScreen extends StatelessWidget {
           if (orders.isNotEmpty)
             TextButton(
               onPressed: onClearOrders,
-              child: const Text(
-                'Clear',
-                style: TextStyle(color: BDSColors.dangerRed),
-              ),
+              child: const Text('Clear', style: TextStyle(color: BDSColors.dangerRed)),
             ),
         ],
       ),
       body: orders.isEmpty
-          ? const Center(
+          ? Center(
               child: Padding(
-                padding: EdgeInsets.all(24),
+                padding: const EdgeInsets.all(24),
                 child: Column(
                   mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    Icon(
-                      Icons.receipt_long,
-                      size: 48,
-                      color: BDSColors.greyText,
-                    ),
+                  children: const [
+                    Icon(Icons.receipt_long, size: 48, color: BDSColors.greyText),
                     SizedBox(height: 12),
-                    Text(
-                      'No orders recorded yet.',
-                      style: TextStyle(fontSize: 16),
-                    ),
+                    Text('No orders recorded yet.', style: TextStyle(fontSize: 16)),
                     SizedBox(height: 6),
                     Text(
                       'Your M-Pesa STK Push order history, payment status, and delivery status will appear here.',
@@ -2090,29 +3217,17 @@ class HistoryTabScreen extends StatelessWidget {
                     children: [
                       Text('Order ID: ${o.orderId}'),
                       const SizedBox(height: 4),
-                      Text(
-                        'Network: ${o.network} | Bundle: ${o.bundleName}',
-                      ),
+                      Text('Network: ${o.network} | Bundle: ${o.bundleName}'),
                       const SizedBox(height: 4),
-                      Text(
-                        'Recipient: ${o.recipientPhone} | Payment Phone: ${o.paymentPhone}',
-                      ),
+                      Text('STK Push Phone: ${o.paymentPhone}'),
                       const SizedBox(height: 4),
-                      Text(
-                        'Amount: KES ${o.amountKes} | Date: ${o.dateLabel}',
-                      ),
+                      Text('Amount: KES ${o.amountKes} | Date: ${o.dateLabel}'),
                       const SizedBox(height: 4),
                       Text('Payment Ref: ${o.paymentRef}'),
                       const SizedBox(height: 4),
-                      Text(
-                        'Payment Status: ${o.paymentStatus}',
-                        style: const TextStyle(color: BDSColors.amberText),
-                      ),
+                      Text('Payment Status: ${o.paymentStatus}', style: const TextStyle(color: BDSColors.amberText)),
                       const SizedBox(height: 4),
-                      Text(
-                        'Delivery Status: ${o.deliveryStatus}',
-                        style: const TextStyle(color: BDSColors.greyText),
-                      ),
+                      Text('Delivery Status: ${o.deliveryStatus}', style: const TextStyle(color: BDSColors.greyText)),
                     ],
                   ),
                 );
@@ -2123,115 +3238,250 @@ class HistoryTabScreen extends StatelessWidget {
 }
 
 class SupportTabScreen extends StatelessWidget {
-  const SupportTabScreen({super.key});
+  final VoidCallback? onBackHome;
+
+  const SupportTabScreen({super.key, this.onBackHome});
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: BDSColors.pureWhite,
-      appBar: AppBar(
-        backgroundColor: BDSColors.pureWhite,
-        title: const Text('Support'),
-      ),
-      body: ListView(
-        padding: const EdgeInsets.all(16),
-        children: [
-          const Text(
-            'Customer Support',
-            style: TextStyle(
-              fontSize: 20,
-              fontWeight: FontWeight.w500,
-              color: BDSColors.primaryGreen,
-            ),
-          ),
-          const SizedBox(height: 6),
-          const Text(
-            'Need help with an order or bundle request? Reach out directly using the buttons below.',
-            style: TextStyle(color: BDSColors.greyText),
-          ),
-          const SizedBox(height: 18),
-          SizedBox(
-            width: double.infinity,
-            height: 50,
-            child: ElevatedButton.icon(
-              onPressed: () => openWhatsAppDirect(context),
-              icon: const Icon(Icons.chat),
-              label: const Text('WhatsApp'),
-            ),
-          ),
-          const SizedBox(height: 12),
-          SizedBox(
-            width: double.infinity,
-            height: 50,
-            child: OutlinedButton.icon(
-              onPressed: () => openCallDirect(context),
-              icon: const Icon(Icons.call, color: BDSColors.primaryGreen),
-              label: const Text(
-                'Call',
-                style: TextStyle(color: BDSColors.primaryGreen),
+      backgroundColor: const Color(0xFFF0FDF4),
+      body: SafeArea(
+        child: Column(
+          children: [
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
+              decoration: const BoxDecoration(
+                gradient: LinearGradient(
+                  colors: [Color(0xFF15803D), Color(0xFF22C55E)],
+                  begin: Alignment.centerLeft,
+                  end: Alignment.centerRight,
+                ),
               ),
-              style: OutlinedButton.styleFrom(
-                side: const BorderSide(color: BDSColors.primaryGreen, width: 1.4),
+              child: Row(
+                children: [
+                  GestureDetector(
+                    onTap: onBackHome,
+                    child: const Icon(Icons.arrow_back, color: BDSColors.pureWhite),
+                  ),
+                  const SizedBox(width: 14),
+                  const Expanded(
+                    child: Text(
+                      'Support',
+                      style: TextStyle(
+                        color: BDSColors.pureWhite,
+                        fontSize: 20,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ),
+                  const Icon(Icons.headset_mic, color: BDSColors.pureWhite),
+                ],
               ),
             ),
-          ),
-          const SizedBox(height: 12),
-          SizedBox(
-            width: double.infinity,
-            height: 50,
-            child: ElevatedButton.icon(
-              onPressed: () => openWhatsAppGroupDirect(context),
-              icon: const Icon(Icons.groups),
-              label: const Text('Join Bingwa Data Swift WhatsApp Group'),
+            Expanded(
+              child: ListView(
+                padding: const EdgeInsets.all(14),
+                children: [
+                  Container(
+                    padding: const EdgeInsets.all(16),
+                    decoration: BoxDecoration(
+                      color: BDSColors.pureWhite,
+                      borderRadius: BorderRadius.circular(20),
+                      boxShadow: [
+                        BoxShadow(
+                          color: Colors.black.withOpacity(0.05),
+                          blurRadius: 10,
+                          offset: const Offset(0, 3),
+                        ),
+                      ],
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Text(
+                          'Customer Support',
+                          style: TextStyle(
+                            fontSize: 22,
+                            fontWeight: FontWeight.w800,
+                            color: BDSColors.blackText,
+                          ),
+                        ),
+                        const SizedBox(height: 4),
+                        const Text(
+                          'Need help with an order or bundle request? Reach out directly using the buttons below.',
+                          style: TextStyle(fontSize: 13, color: Color(0xFF374151)),
+                        ),
+                        const SizedBox(height: 16),
+                        SizedBox(
+                          width: double.infinity,
+                          height: 50,
+                          child: ElevatedButton.icon(
+                            onPressed: () => openWhatsAppDirect(context),
+                            icon: const Icon(Icons.chat),
+                            label: const Text(
+                              'WhatsApp',
+                              style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
+                            ),
+                            style: ElevatedButton.styleFrom(
+                              backgroundColor: const Color(0xFF15803D),
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(25),
+                              ),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(height: 12),
+                        SizedBox(
+                          width: double.infinity,
+                          height: 50,
+                          child: OutlinedButton.icon(
+                            onPressed: () => openCallDirect(context),
+                            icon: const Icon(Icons.call, color: Color(0xFF15803D)),
+                            label: const Text(
+                              'Call',
+                              style: TextStyle(
+                                color: Color(0xFF15803D),
+                                fontSize: 15,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                            style: OutlinedButton.styleFrom(
+                              side: const BorderSide(color: Color(0xFF15803D), width: 1.5),
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(25),
+                              ),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(height: 12),
+                        SizedBox(
+                          width: double.infinity,
+                          height: 50,
+                          child: ElevatedButton.icon(
+                            onPressed: () => openWhatsAppGroupDirect(context),
+                            icon: const Icon(Icons.groups),
+                            label: const Text(
+                              'Join Bingwa Data Swift WhatsApp Group',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700),
+                            ),
+                            style: ElevatedButton.styleFrom(
+                              backgroundColor: const Color(0xFF15803D),
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(25),
+                              ),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(height: 18),
+                        const Row(
+                          children: [
+                            Icon(Icons.info, color: Color(0xFF15803D), size: 20),
+                            SizedBox(width: 6),
+                            Text(
+                              'Helpful Information',
+                              style: TextStyle(
+                                fontSize: 17,
+                                fontWeight: FontWeight.w800,
+                                color: BDSColors.blackText,
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 10),
+                        Container(
+                          padding: const EdgeInsets.all(14),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFFF9FAFB),
+                            borderRadius: BorderRadius.circular(14),
+                            border: Border.all(color: const Color(0xFFE5E7EB)),
+                          ),
+                          child: const Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Icon(Icons.bolt, color: Color(0xFF16A34A), size: 28),
+                              SizedBox(width: 8),
+                              VerticalDivider(width: 12, thickness: 2, color: Color(0xFF16A34A)),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      'Direct M-Pesa STK Push',
+                                      style: TextStyle(
+                                        fontWeight: FontWeight.w700,
+                                        fontSize: 14,
+                                        color: BDSColors.blackText,
+                                      ),
+                                    ),
+                                    SizedBox(height: 3),
+                                    Text(
+                                      'Payments are initiated via M-Pesa STK Push and verified through server callback confirmation.',
+                                      style: TextStyle(color: Color(0xFF374151), fontSize: 12.5),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(height: 10),
+                        Container(
+                          padding: const EdgeInsets.all(14),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFFF9FAFB),
+                            borderRadius: BorderRadius.circular(14),
+                            border: Border.all(color: const Color(0xFFE5E7EB)),
+                          ),
+                          child: const Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Icon(Icons.verified_user, color: Color(0xFF16A34A), size: 28),
+                              SizedBox(width: 8),
+                              VerticalDivider(width: 12, thickness: 2, color: Color(0xFF16A34A)),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      'STK Push Number Check',
+                                      style: TextStyle(
+                                        fontWeight: FontWeight.w700,
+                                        fontSize: 14,
+                                        color: BDSColors.blackText,
+                                      ),
+                                    ),
+                                    SizedBox(height: 3),
+                                    Text(
+                                      'Confirm your M-Pesa STK Push phone number carefully before approving your PIN prompt.',
+                                      style: TextStyle(color: Color(0xFF374151), fontSize: 12.5),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
             ),
-          ),
-          const SizedBox(height: 22),
-          const Text(
-            'Helpful Information',
-            style: TextStyle(fontSize: 16, fontWeight: FontWeight.w500),
-          ),
-          const SizedBox(height: 10),
-          Container(
-            padding: const EdgeInsets.all(14),
-            decoration: BoxDecoration(
-              color: BDSColors.pureWhite,
-              borderRadius: BorderRadius.circular(14),
-              border: Border.all(color: BDSColors.cardBorder),
-            ),
-            child: const Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  'Direct M-Pesa STK Push',
-                  style: TextStyle(fontWeight: FontWeight.w500),
-                ),
-                SizedBox(height: 4),
-                Text(
-                  'Payments are initiated via M-Pesa STK Push and verified through server callback confirmation.',
-                  style: TextStyle(color: BDSColors.greyText, fontSize: 13),
-                ),
-                SizedBox(height: 12),
-                Text(
-                  'Recipient Number Check',
-                  style: TextStyle(fontWeight: FontWeight.w500),
-                ),
-                SizedBox(height: 4),
-                Text(
-                  'Confirm the recipient phone number carefully before approving your M-Pesa STK Push prompt.',
-                  style: TextStyle(color: BDSColors.greyText, fontSize: 13),
-                ),
-              ],
-            ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }
 }
 
-class AccountScreen extends StatefulWidget {
+class AccountScreen extends StatelessWidget {
   final String userName;
   final String userPhone;
+  final String userEmail;
   final String? profilePhotoPath;
   final bool isAdmin;
   final ValueChanged<String> onUpdatePin;
@@ -2243,6 +3493,7 @@ class AccountScreen extends StatefulWidget {
     super.key,
     required this.userName,
     required this.userPhone,
+    required this.userEmail,
     required this.profilePhotoPath,
     required this.isAdmin,
     required this.onUpdatePin,
@@ -2251,40 +3502,38 @@ class AccountScreen extends StatefulWidget {
     required this.onOpenAdmin,
   });
 
-  @override
-  State<AccountScreen> createState() => _AccountScreenState();
-}
-
-class _AccountScreenState extends State<AccountScreen> {
-  final _pinCtrl = TextEditingController();
-
-  @override
-  void dispose() {
-    _pinCtrl.dispose();
-    super.dispose();
-  }
-
   void _showLegalSheet(BuildContext context, String title, String body) {
     showModalBottomSheet(
       context: context,
+      isScrollControlled: true,
       backgroundColor: BDSColors.pureWhite,
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
       ),
-      builder: (_) => Padding(
-        padding: const EdgeInsets.all(20),
-        child: SingleChildScrollView(
+      builder: (_) => FractionallySizedBox(
+        heightFactor: 0.78,
+        child: Padding(
+          padding: const EdgeInsets.all(20),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(
-                title,
-                style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w500),
+              Text(title, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w500)),
+              const Divider(height: 20),
+              Expanded(
+                child: SingleChildScrollView(
+                  child: Text(
+                    body,
+                    style: const TextStyle(color: BDSColors.greyText, height: 1.55),
+                  ),
+                ),
               ),
               const SizedBox(height: 12),
-              Text(
-                body,
-                style: const TextStyle(color: BDSColors.greyText, height: 1.5),
+              SizedBox(
+                width: double.infinity,
+                child: ElevatedButton(
+                  onPressed: () => Navigator.pop(context),
+                  child: const Text('Close'),
+                ),
               ),
             ],
           ),
@@ -2295,6 +3544,8 @@ class _AccountScreenState extends State<AccountScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final pinCtrl = TextEditingController();
+
     return Scaffold(
       backgroundColor: BDSColors.pureWhite,
       appBar: AppBar(
@@ -2307,7 +3558,7 @@ class _AccountScreenState extends State<AccountScreen> {
           Row(
             children: [
               buildAvatarWidget(
-                imagePath: widget.profilePhotoPath,
+                imagePath: profilePhotoPath,
                 radius: 30,
               ),
               const SizedBox(width: 14),
@@ -2315,16 +3566,10 @@ class _AccountScreenState extends State<AccountScreen> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(
-                      'Name: ${widget.userName}',
-                      style: const TextStyle(
-                        fontSize: 16,
-                        fontWeight: FontWeight.w500,
-                      ),
-                    ),
+                    Text('Name: $userName', style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w500)),
                     const SizedBox(height: 4),
                     Text(
-                      'Phone: ${widget.userPhone}',
+                      userEmail.isNotEmpty ? 'Email: $userEmail' : 'Phone: $userPhone',
                       style: const TextStyle(color: BDSColors.greyText),
                     ),
                   ],
@@ -2334,32 +3579,24 @@ class _AccountScreenState extends State<AccountScreen> {
                 onPressed: () async {
                   final pickedPath = await pickImageFromGallery(context);
                   if (pickedPath != null && context.mounted) {
-                    widget.onUpdateProfilePhoto(pickedPath);
+                    onUpdateProfilePhoto(pickedPath);
                     ScaffoldMessenger.of(context).showSnackBar(
-                      const SnackBar(
-                        content: Text('Profile picture updated from gallery.'),
-                      ),
+                      const SnackBar(content: Text('Profile picture updated from gallery.')),
                     );
                   }
                 },
-                child: const Text(
-                  'Change Photo',
-                  style: TextStyle(color: BDSColors.primaryGreen),
-                ),
+                child: const Text('Change Photo', style: TextStyle(color: BDSColors.primaryGreen)),
               ),
             ],
           ),
           const SizedBox(height: 20),
-          const Text(
-            'Change 4-Digit PIN',
-            style: TextStyle(fontWeight: FontWeight.w500),
-          ),
+          const Text('Change 4-Digit PIN', style: TextStyle(fontWeight: FontWeight.w500)),
           const SizedBox(height: 8),
           Row(
             children: [
               Expanded(
                 child: TextField(
-                  controller: _pinCtrl,
+                  controller: pinCtrl,
                   keyboardType: TextInputType.number,
                   maxLength: 4,
                   obscureText: true,
@@ -2372,9 +3609,8 @@ class _AccountScreenState extends State<AccountScreen> {
               const SizedBox(width: 10),
               ElevatedButton(
                 onPressed: () {
-                  if (_pinCtrl.text.trim().length == 4) {
-                    widget.onUpdatePin(_pinCtrl.text.trim());
-                    _pinCtrl.clear();
+                  if (pinCtrl.text.trim().length == 4) {
+                    onUpdatePin(pinCtrl.text.trim());
                     ScaffoldMessenger.of(context).showSnackBar(
                       const SnackBar(content: Text('PIN updated successfully.')),
                     );
@@ -2387,12 +3623,12 @@ class _AccountScreenState extends State<AccountScreen> {
           const Divider(height: 28),
           ListTile(
             contentPadding: EdgeInsets.zero,
-            title: const Text('Policy Privacy'),
+            title: const Text('Privacy Policy'),
             trailing: const Icon(Icons.chevron_right),
             onTap: () => _showLegalSheet(
               context,
-              'Policy Privacy',
-              'Bingwa Data Swift uses only the information required to manage your account and process bundle requests. Payment credentials and API secrets are stored exclusively on the backend server and never inside the mobile app.',
+              'Privacy Policy',
+              LegalContent.privacyPolicy,
             ),
           ),
           ListTile(
@@ -2402,23 +3638,21 @@ class _AccountScreenState extends State<AccountScreen> {
             onTap: () => _showLegalSheet(
               context,
               'Terms and Conditions',
-              'Orders are initiated through M-Pesa STK Push. Check the recipient phone number, bundle details, and validity period before confirming payment. Fulfillment depends on payment callback verification and network processing.',
+              LegalContent.termsAndConditions,
             ),
           ),
-          if (widget.isAdmin && widget.onOpenAdmin != null) ...[
+          if (isAdmin && onOpenAdmin != null) ...[
             const SizedBox(height: 16),
-            OutlinedButton(
+            OutlinedButton.icon(
               onPressed: () {
                 Navigator.pop(context);
-                widget.onOpenAdmin!();
+                onOpenAdmin!();
               },
+              icon: const Icon(Icons.admin_panel_settings, color: BDSColors.primaryGreen),
               style: OutlinedButton.styleFrom(
                 side: const BorderSide(color: BDSColors.primaryGreen, width: 1.4),
               ),
-              child: const Text(
-                'Admin Dashboard',
-                style: TextStyle(color: BDSColors.primaryGreen),
-              ),
+              label: const Text('Admin Dashboard', style: TextStyle(color: BDSColors.primaryGreen)),
             ),
           ],
           const SizedBox(height: 12),
@@ -2428,7 +3662,7 @@ class _AccountScreenState extends State<AccountScreen> {
             child: ElevatedButton(
               onPressed: () {
                 Navigator.pop(context);
-                widget.onLogout();
+                onLogout();
               },
               style: ElevatedButton.styleFrom(
                 backgroundColor: BDSColors.dangerRed,
@@ -2447,6 +3681,7 @@ class _AccountScreenState extends State<AccountScreen> {
 }
 
 class AdminDashboardScreen extends StatefulWidget {
+  final String adminEmail;
   final bool storeOpen;
   final List<OfferModel> offers;
   final List<AdItem> ads;
@@ -2455,11 +3690,13 @@ class AdminDashboardScreen extends StatefulWidget {
   final ValueChanged<OfferModel> onAddOffer;
   final ValueChanged<OfferModel> onEditOffer;
   final ValueChanged<String> onDeleteOffer;
+  final VoidCallback onResetDefaultOffers;
   final ValueChanged<AdItem> onAddAd;
   final ValueChanged<int> onRemoveAd;
 
   const AdminDashboardScreen({
     super.key,
+    required this.adminEmail,
     required this.storeOpen,
     required this.offers,
     required this.ads,
@@ -2468,6 +3705,7 @@ class AdminDashboardScreen extends StatefulWidget {
     required this.onAddOffer,
     required this.onEditOffer,
     required this.onDeleteOffer,
+    required this.onResetDefaultOffers,
     required this.onAddAd,
     required this.onRemoveAd,
   });
@@ -2478,6 +3716,10 @@ class AdminDashboardScreen extends StatefulWidget {
 
 class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
   String _selectedNet = 'SAFARICOM';
+  String _filterNet = 'ALL';
+  String _selectedMediaType = 'ad';
+  String? _selectedMediaPath;
+
   final _nameCtrl = TextEditingController();
   final _priceCtrl = TextEditingController();
   final _validityCtrl = TextEditingController();
@@ -2485,15 +3727,18 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
   final _adTitleCtrl = TextEditingController();
   final _adSubtitleCtrl = TextEditingController();
 
-  @override
-  void dispose() {
-    _nameCtrl.dispose();
-    _priceCtrl.dispose();
-    _validityCtrl.dispose();
-    _categoryCtrl.dispose();
-    _adTitleCtrl.dispose();
-    _adSubtitleCtrl.dispose();
-    super.dispose();
+  Future<void> _pickPromoMedia() async {
+    if (_selectedMediaType == 'image') {
+      final path = await pickImageFromGallery(context);
+      if (path != null && mounted) {
+        setState(() => _selectedMediaPath = path);
+      }
+    } else if (_selectedMediaType == 'video') {
+      final path = await pickVideoFromGallery(context);
+      if (path != null && mounted) {
+        setState(() => _selectedMediaPath = path);
+      }
+    }
   }
 
   void _addNewOffer() {
@@ -2519,6 +3764,96 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
     _priceCtrl.clear();
     _validityCtrl.clear();
     setState(() {});
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text('New offer added and synced.')),
+    );
+  }
+
+  void _showEditOfferDialog(OfferModel offer) {
+    final editNameCtrl = TextEditingController(text: offer.name);
+    final editPriceCtrl = TextEditingController(
+      text: offer.fixedPriceKes?.toString() ?? '',
+    );
+    final editValidityCtrl = TextEditingController(text: offer.validity);
+    final editCategoryCtrl = TextEditingController(text: offer.category);
+    String editNetwork = offer.network;
+
+    showDialog(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) => AlertDialog(
+          title: const Text('Edit Offer'),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                DropdownButtonFormField<String>(
+                  value: editNetwork,
+                  items: const ['SAFARICOM', 'AIRTEL', 'TELKOM', 'FAIBA']
+                      .map((n) => DropdownMenuItem(value: n, child: Text(n)))
+                      .toList(),
+                  onChanged: (v) => setDialogState(() => editNetwork = v ?? offer.network),
+                  decoration: const InputDecoration(labelText: 'Network'),
+                ),
+                const SizedBox(height: 8),
+                TextField(
+                  controller: editNameCtrl,
+                  decoration: const InputDecoration(labelText: 'Bundle Name'),
+                ),
+                const SizedBox(height: 8),
+                TextField(
+                  controller: editPriceCtrl,
+                  keyboardType: TextInputType.number,
+                  decoration: const InputDecoration(labelText: 'Fixed Price (KES)'),
+                ),
+                const SizedBox(height: 8),
+                TextField(
+                  controller: editValidityCtrl,
+                  decoration: const InputDecoration(labelText: 'Validity'),
+                ),
+                const SizedBox(height: 8),
+                TextField(
+                  controller: editCategoryCtrl,
+                  decoration: const InputDecoration(labelText: 'Category'),
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('Cancel'),
+            ),
+            ElevatedButton(
+              onPressed: () {
+                final newName = editNameCtrl.text.trim();
+                final newValidity = editValidityCtrl.text.trim();
+                final newPrice = int.tryParse(editPriceCtrl.text.trim());
+                if (newName.isEmpty || newValidity.isEmpty) return;
+
+                final updated = offer.copyWith(
+                  network: editNetwork,
+                  name: newName,
+                  priceLabel: newPrice != null ? 'KES $newPrice' : offer.priceLabel,
+                  fixedPriceKes: newPrice ?? offer.fixedPriceKes,
+                  validity: newValidity,
+                  category: editCategoryCtrl.text.trim().isEmpty
+                      ? offer.category
+                      : editCategoryCtrl.text.trim().toUpperCase(),
+                );
+                widget.onEditOffer(updated);
+                Navigator.pop(ctx);
+                setState(() {});
+                ScaffoldMessenger.of(context).showSnackBar(
+                  const SnackBar(content: Text('Offer updated and synced.')),
+                );
+              },
+              child: const Text('Save Changes'),
+            ),
+          ],
+        ),
+      ),
+    );
   }
 
   void _confirmDelete(OfferModel offer) {
@@ -2538,10 +3873,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
               Navigator.pop(ctx);
               setState(() {});
             },
-            child: const Text(
-              'Delete',
-              style: TextStyle(color: BDSColors.dangerRed),
-            ),
+            child: const Text('Delete', style: TextStyle(color: BDSColors.dangerRed)),
           ),
         ],
       ),
@@ -2550,6 +3882,20 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final authorized = _checkIsAdmin(
+      email: widget.adminEmail,
+      pin: Catalogue68.adminAccessCode,
+    );
+    if (!authorized) {
+      return const Scaffold(
+        body: Center(child: Text('Unauthorized access.')),
+      );
+    }
+
+    final filteredOffers = _filterNet == 'ALL'
+        ? widget.offers
+        : widget.offers.where((o) => o.network == _filterNet).toList();
+
     return Scaffold(
       backgroundColor: BDSColors.pureWhite,
       appBar: AppBar(
@@ -2563,11 +3909,16 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
             'Total Offers: ${widget.offers.length} | Logged Orders: ${widget.orders.length}',
             style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w500),
           ),
+          const SizedBox(height: 4),
+          Text(
+            RemoteSyncService.isConfigured
+                ? 'Global Broadcast Sync: Active (updates reach all installed apps)'
+                : 'Global Broadcast Sync: Local cache active (configure RemoteSyncService URL/Key for remote push)',
+            style: const TextStyle(fontSize: 12, color: BDSColors.greyText),
+          ),
           const SizedBox(height: 12),
           SwitchListTile(
-            title: Text(
-              widget.storeOpen ? 'Store Status: Open' : 'Store Status: Closed',
-            ),
+            title: Text(widget.storeOpen ? 'Store Status: Open' : 'Store Status: Closed'),
             value: widget.storeOpen,
             activeTrackColor: BDSColors.primaryGreen,
             onChanged: (val) {
@@ -2577,24 +3928,51 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
           ),
           const Divider(height: 24),
           const Text(
-            'Manage Ads',
+            'Manage Promo Ads, Pictures & Videos (Visible to All Users)',
             style: TextStyle(fontSize: 16, fontWeight: FontWeight.w500),
           ),
           const SizedBox(height: 8),
-          TextField(
-            controller: _adTitleCtrl,
+          DropdownButtonFormField<String>(
+            value: _selectedMediaType,
+            items: const [
+              DropdownMenuItem(value: 'ad', child: Text('Ad / Text Promo')),
+              DropdownMenuItem(value: 'image', child: Text('Picture / Image')),
+              DropdownMenuItem(value: 'video', child: Text('Video')),
+            ],
+            onChanged: (v) => setState(() {
+              _selectedMediaType = v ?? 'ad';
+              _selectedMediaPath = null;
+            }),
             decoration: const InputDecoration(
-              labelText: 'Ad Title',
+              labelText: 'Promo Media Type',
               border: OutlineInputBorder(),
             ),
+          ),
+          if (_selectedMediaType == 'image' || _selectedMediaType == 'video') ...[
+            const SizedBox(height: 8),
+            OutlinedButton.icon(
+              onPressed: _pickPromoMedia,
+              icon: Icon(
+                _selectedMediaType == 'video' ? Icons.video_library : Icons.photo_library,
+                color: BDSColors.primaryGreen,
+              ),
+              label: Text(
+                _selectedMediaPath == null
+                    ? 'Pick ${_selectedMediaType == 'video' ? 'Video' : 'Picture'} from Gallery'
+                    : 'Selected: ${_selectedMediaPath!.split('/').last}',
+                style: const TextStyle(color: BDSColors.primaryGreen),
+              ),
+            ),
+          ],
+          const SizedBox(height: 8),
+          TextField(
+            controller: _adTitleCtrl,
+            decoration: const InputDecoration(labelText: 'Ad / Promo Title', border: OutlineInputBorder()),
           ),
           const SizedBox(height: 8),
           TextField(
             controller: _adSubtitleCtrl,
-            decoration: const InputDecoration(
-              labelText: 'Ad Subtitle',
-              border: OutlineInputBorder(),
-            ),
+            decoration: const InputDecoration(labelText: 'Ad / Promo Subtitle', border: OutlineInputBorder()),
           ),
           const SizedBox(height: 8),
           ElevatedButton(
@@ -2607,21 +3985,24 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                     subtitle: _adSubtitleCtrl.text.trim().isEmpty
                         ? 'Bingwa Data Swift promotion'
                         : _adSubtitleCtrl.text.trim(),
-                    iconCodePoint: Icons.campaign.codePoint,
+                    iconCodePoint: 0xe126,
+                    mediaType: _selectedMediaType,
+                    mediaPath: _selectedMediaPath,
                   ),
                 );
                 _adTitleCtrl.clear();
                 _adSubtitleCtrl.clear();
-                setState(() {});
+                setState(() => _selectedMediaPath = null);
               }
             },
-            child: const Text('Add Ad'),
+            child: const Text('Publish Promo to Users'),
           ),
           ...List.generate(
             widget.ads.length,
             (i) => ListTile(
+              leading: Icon(widget.ads[i].icon, color: BDSColors.primaryGreen),
               title: Text(widget.ads[i].title),
-              subtitle: Text(widget.ads[i].subtitle),
+              subtitle: Text('${widget.ads[i].mediaType.toUpperCase()} • ${widget.ads[i].subtitle}'),
               trailing: IconButton(
                 icon: const Icon(Icons.delete, color: BDSColors.dangerRed),
                 onPressed: () {
@@ -2632,13 +4013,10 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
             ),
           ),
           const Divider(height: 24),
-          const Text(
-            'Add New Offer',
-            style: TextStyle(fontSize: 16, fontWeight: FontWeight.w500),
-          ),
+          const Text('Add New Offer', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w500)),
           const SizedBox(height: 8),
           DropdownButtonFormField<String>(
-            initialValue: _selectedNet,
+            value: _selectedNet,
             items: const ['SAFARICOM', 'AIRTEL', 'TELKOM', 'FAIBA']
                 .map((n) => DropdownMenuItem(value: n, child: Text(n)))
                 .toList(),
@@ -2647,27 +4025,23 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
           const SizedBox(height: 8),
           TextField(
             controller: _nameCtrl,
-            decoration: const InputDecoration(
-              labelText: 'Offer Name (e.g. 2GB)',
-              border: OutlineInputBorder(),
-            ),
+            decoration: const InputDecoration(labelText: 'Offer Name (e.g. 2GB)', border: OutlineInputBorder()),
           ),
           const SizedBox(height: 8),
           TextField(
             controller: _priceCtrl,
             keyboardType: TextInputType.number,
-            decoration: const InputDecoration(
-              labelText: 'Price in KES (e.g. 110)',
-              border: OutlineInputBorder(),
-            ),
+            decoration: const InputDecoration(labelText: 'Price in KES (e.g. 110)', border: OutlineInputBorder()),
           ),
           const SizedBox(height: 8),
           TextField(
             controller: _validityCtrl,
-            decoration: const InputDecoration(
-              labelText: 'Validity (e.g. 24Hrs)',
-              border: OutlineInputBorder(),
-            ),
+            decoration: const InputDecoration(labelText: 'Validity (e.g. 24Hrs)', border: OutlineInputBorder()),
+          ),
+          const SizedBox(height: 8),
+          TextField(
+            controller: _categoryCtrl,
+            decoration: const InputDecoration(labelText: 'Category (e.g. DATA, MINUTES, SMS)', border: OutlineInputBorder()),
           ),
           const SizedBox(height: 10),
           ElevatedButton(
@@ -2675,34 +4049,63 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
             child: const Text('Add Offer'),
           ),
           const Divider(height: 24),
-          const Text(
-            'Manage Offers (Hide / Show / Delete)',
-            style: TextStyle(fontSize: 16, fontWeight: FontWeight.w500),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              const Expanded(
+                child: Text(
+                  'Manage Offers (Edit / Hide / Delete)',
+                  style: TextStyle(fontSize: 16, fontWeight: FontWeight.w500),
+                ),
+              ),
+              TextButton(
+                onPressed: () {
+                  widget.onResetDefaultOffers();
+                  setState(() {});
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(content: Text('Restored default 68 offers.')),
+                  );
+                },
+                child: const Text('Reset 68', style: TextStyle(color: BDSColors.primaryGreen)),
+              ),
+            ],
+          ),
+          const SizedBox(height: 6),
+          SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: Row(
+              children: ['ALL', 'SAFARICOM', 'AIRTEL', 'TELKOM', 'FAIBA'].map((net) {
+                return Padding(
+                  padding: const EdgeInsets.only(right: 6),
+                  child: ChoiceChip(
+                    label: Text(net),
+                    selected: _filterNet == net,
+                    onSelected: (_) => setState(() => _filterNet = net),
+                  ),
+                );
+              }).toList(),
+            ),
           ),
           const SizedBox(height: 8),
-          ...widget.offers.map(
+          ...filteredOffers.map(
             (offer) => ListTile(
               title: Text(
                 '${offer.network} | ${offer.name} (${offer.priceLabel})',
                 style: const TextStyle(fontSize: 13),
               ),
               subtitle: Text(
-                offer.isVisible ? 'Visible' : 'Hidden',
-                style: TextStyle(
-                  color: offer.isVisible
-                      ? BDSColors.primaryGreen
-                      : BDSColors.greyText,
-                ),
+                '${offer.validity} • ${offer.isVisible ? 'Visible' : 'Hidden'}',
+                style: TextStyle(color: offer.isVisible ? BDSColors.primaryGreen : BDSColors.greyText),
               ),
               trailing: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   IconButton(
-                    icon: Icon(
-                      offer.isVisible
-                          ? Icons.visibility_off
-                          : Icons.visibility,
-                    ),
+                    icon: const Icon(Icons.edit, color: BDSColors.primaryGreen),
+                    onPressed: () => _showEditOfferDialog(offer),
+                  ),
+                  IconButton(
+                    icon: Icon(offer.isVisible ? Icons.visibility_off : Icons.visibility),
                     onPressed: () {
                       widget.onEditOffer(offer.copyWith(isVisible: !offer.isVisible));
                       setState(() {});
